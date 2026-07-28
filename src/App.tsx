@@ -46,6 +46,7 @@ const TRANSLATIONS = {
     downloadPDF: "Descargar Crónica (PDF)",
     historyTitle: "Archivo de Realidades",
     playlistPlaceholder: "Pegar enlace de playlist...",
+    worldEvents: "Alteraciones Locales",
   },
   en: {
     sync: "Synchronizing realities...",
@@ -73,6 +74,7 @@ const TRANSLATIONS = {
     downloadPDF: "Download Chronicle (PDF)",
     historyTitle: "Reality Archive",
     playlistPlaceholder: "Paste playlist link...",
+    worldEvents: "Environmental Alerts",
   },
   de: {
     sync: "Realitäten synchronisieren...",
@@ -100,10 +102,11 @@ const TRANSLATIONS = {
     downloadPDF: "Chronik herunterladen (PDF)",
     historyTitle: "Realitätsarchiv",
     playlistPlaceholder: "Playlist-Link einfügen...",
+    worldEvents: "Umweltereignisse",
   },
   fr: {
     sync: "Synchronisation des réalités...",
-    inputPlaceholder: "Écrivez votre volonté...",
+    inputPlaceholder: "Écrivez votre voluntad...",
     quests: "Quêtes",
     inventory: "Reliques",
     map: "Monde Ouvert",
@@ -127,6 +130,7 @@ const TRANSLATIONS = {
     downloadPDF: "Télécharger la Chronique (PDF)",
     historyTitle: "Archives de la Réalité",
     playlistPlaceholder: "Coller le lien de la playlist...",
+    worldEvents: "Alertes Environnementales",
   }
 };
 
@@ -401,6 +405,7 @@ export default function App() {
       currentLocation: worldData.locations[0],
       availableLocations: worldData.locations,
       inventory: [],
+      activeEvents: [],
       language,
     });
 
@@ -440,8 +445,13 @@ export default function App() {
       currentLocation,
       availableLocations,
       inventory: state.inventory.map(i => i.name),
+      activeEvents: state.activeEvents,
       language,
     });
+
+    if (response.triggeredEvent) {
+      engine.addWorldEvent(response.triggeredEvent);
+    }
 
     if (response.puzzleSolved) {
       // Solving a puzzle has a major impact on personality/coherence
@@ -676,6 +686,35 @@ export default function App() {
                 <span className="text-sm font-bold tracking-widest">{engine.getState().arcano}</span>
               </div>
             </header>
+
+            {/* Active World Events HUD */}
+            <div className="absolute top-24 left-6 flex flex-col gap-3 z-30 pointer-events-none max-w-[200px]">
+              {engine.getState().activeEvents.map((event) => (
+                <motion.div
+                  key={event.id}
+                  initial={{ x: -100, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  exit={{ x: -100, opacity: 0 }}
+                  className={`p-3 border rounded-lg bg-black/80 backdrop-blur-sm pointer-events-auto border-l-4 ${
+                    event.level === 'critical' ? 'border-red-600 shadow-[0_0_15px_rgba(220,38,38,0.3)]' :
+                    event.level === 'high' ? 'border-orange-500' :
+                    event.level === 'medium' ? 'border-yellow-400' :
+                    'border-[#00FFCC]'
+                  }`}
+                >
+                  <div className="flex justify-between items-start mb-1">
+                    <span className={`text-[8px] uppercase font-bold px-1 rounded ${
+                      event.level === 'critical' ? 'bg-red-600 text-white' : 'bg-[#111] text-[#00FFCC]'
+                    }`}>
+                      {event.type}
+                    </span>
+                    <span className="text-[8px] text-[#555] font-mono">T-{event.duration}</span>
+                  </div>
+                  <h4 className="text-[10px] font-bold text-white uppercase tracking-wider mb-0.5 line-clamp-1">{event.title}</h4>
+                  <p className="text-[9px] text-[#888] leading-tight line-clamp-2">{event.description}</p>
+                </motion.div>
+              ))}
+            </div>
 
             {/* Manual Scroll Buttons */}
             <div className="absolute right-4 top-1/2 -translate-y-1/2 flex flex-col gap-2 z-30 pointer-events-none">

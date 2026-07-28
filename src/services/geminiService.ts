@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { Entity, Quest } from "../engine/AmalgamEngine";
+import { Entity, Quest, WorldEvent } from "../engine/AmalgamEngine";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
 
@@ -20,6 +20,7 @@ export interface NarrativeResponse {
   newLocationId?: string;
   newQuest?: Quest;
   completedQuestId?: string;
+  triggeredEvent?: WorldEvent;
 }
 
 export async function initializeWorld(seed: string, complementarySeeds: string, personality: string, language: string = 'es'): Promise<{ locations: Entity[], npcs: Entity[], items: Entity[] }> {
@@ -77,9 +78,12 @@ export async function generateNarrative(params: {
   currentLocation: Entity;
   availableLocations: Entity[];
   inventory: string[];
+  activeEvents: WorldEvent[];
   language?: string;
-}): Promise<NarrativeResponse> {
-  const { seed, complementarySeeds, playerName, arcano, stage, coherence, mode, personality, history, playerAction, currentLocation, availableLocations, inventory, language = 'es' } = params;
+} & ({ history: { role: 'assistant' | 'user', content: string }[] } | { messages: any[] })): Promise<NarrativeResponse> {
+  const { seed, complementarySeeds, playerName, arcano, stage, coherence, mode, personality, playerAction, currentLocation, availableLocations, inventory, activeEvents, language = 'es' } = params;
+  
+  const history = 'history' in params ? params.history : (params as any).messages;
 
   const systemInstruction = `
     Eres el Amalgam Engine V9. Generas una novela interactiva de mundo abierto en el universo "${seed}" enriquecido con las temáticas de "${complementarySeeds}".
@@ -95,26 +99,26 @@ export async function generateNarrative(params: {
        - Si es "Luz", el mundo es vibrante, esperanzador y vasto.
        - Adapta el vocabulario, las metáforas y la atmósfera a este rasgo.
     3. PROSA RICA Y DETALLADA: No te limites a describir acciones. Describe olores, texturas, el peso del aire, y los pensamientos internos del protagonista. Escribe 3-4 párrafos extensos por respuesta.
-    4. INTERACCIÓN CON NPCs CON IMPACTO: Los personajes que habitan este mundo tienen sus propias agendas, miedos y secretos. No son meros dispensadores de información. 
+    4. EVENTOS DINÁMICOS DEL MUNDO: El entorno puede cambiar drásticamente.
+       - Si el jugador causa caos (force negativo acumulado) o el azar lo dicta, puedes gatillar un "triggeredEvent".
+       - Un "triggeredEvent" altera el entorno: tormentas de luz fractal, colapsos sociales, brechas místicas o cataclismos.
+       - Estos eventos deben durar varios turnos (duration) y tener un nivel de peligro (level).
+       - Si hay "activeEvents" presentes: ${JSON.stringify(activeEvents)}, DEBEN influir en la descripción del entorno y las dificultades que enfrenta el jugador.
+    5. INTERACCIÓN CON NPCs CON IMPACTO: Los personajes que habitan este mundo tienen sus propias agendas, miedos y secretos. No son meros dispensadores de información. 
        - Sus diálogos DEBEN tener consecuencias: pueden otorgar objetos, revelar ubicaciones secretas, alterar drásticamente la "Armonía" (force) del jugador, o ASIGNAR MISIONES (quests).
        - Usa "newQuest" para asignar tareas claras que el jugador deba cumplir para progresar.
        - Usa "completedQuestId" cuando el jugador haya realizado la acción necesaria para terminar una misión.
        - La reacción del NPC debe basarse en la personalidad del jugador ("${personality}") y en cómo el jugador se ha comportado hasta ahora.
-       - Un NPC puede volverse hostil, aliado o mentor dependiendo de la interacción.
-    5. EXPRESIONES Y TIPOGRAFÍA DINÁMICA: Usa el campo "expression" para dictar el tono visual y la FUENTE del diálogo:
-       - 'calm': Voz serena, fuente Montserrat estándar.
-       - 'angry': Tensión, fuente Montserrat EXTRA BOLD y MAYÚSCULAS.
-       - 'mystical': Enigmático, fuente Cinzel (estilo antiguo/mágico).
-       - 'shadowy': Susurros distorsionados, fuente Special Elite (estilo máquina de escribir/sombrío).
-       - 'melancholic': Tristeza profunda, fuente Lora Italic.
-       - 'ecstatic': Alegría desbordante, fuente Montserrat EXTRA BOLD.
-    6. ESTRUCTURA NARRATIVA: Alterna entre bloques de 'narration' (descripción literaria) y 'dialogue' (intercambios directos).
-    7. MÚSICA: Genera un "musicQuery" preciso (ej: "dark cinematic ambient cello no copyright") que capture el alma de la escena actual.
+    6. EXPRESIONES Y TIPOGRAFÍA DINÁMICA: Usa el campo "expression" para dictar el tono visual y la FUENTE del diálogo:
+       - 'calm', 'angry', 'mystical', 'shadowy', 'melancholic', 'ecstatic'.
+    7. ESTRUCTURA NARRATIVA: Alterna entre bloques de 'narration' (descripción literaria) y 'dialogue' (intercambios directos).
+    8. MÚSICA: Genera un "musicQuery" preciso (ej: "dark cinematic ambient cello no copyright") que capture el alma de la escena actual.
     
     CONTEXTO ACTUAL:
     - Ubicación: ${currentLocation.name} (${currentLocation.description})
     - Inventario: ${inventory.join(", ") || "Vacío"}
     - Armonía: ${coherence.toFixed(2)} (0 es caos absoluto, 1 es paz total).
+    - Eventos Activos: ${activeEvents.map(e => e.title).join(", ") || "Ninguno"}
     
     JSON Output:
     - narrative: Texto completo.
@@ -124,8 +128,9 @@ export async function generateNarrative(params: {
     - foundItem: (Opcional) Objeto encontrado.
     - puzzleSolved: (Opcional) Resolución de puzzle.
     - newLocationId: (Opcional) ID de destino si el jugador viaja.
-    - newQuest: (Opcional) { id: string, title: string, description: string, status: 'active', giverName: string }. Asigna una tarea clara si un NPC lo requiere.
-    - completedQuestId: (Opcional) ID de la misión completada si el jugador cumplió el objetivo.
+    - newQuest: (Opcional) Quest asignada.
+    - completedQuestId: (Opcional) ID de la misión completada.
+    - triggeredEvent: (Opcional) { id, type, level, title, description, duration }. Solo úsalo si introduces una perturbación ambiental significativa.
   `;
 
   const messages = history.map(h => ({
@@ -188,7 +193,19 @@ export async function generateNarrative(params: {
             },
             required: ["id", "title", "description", "status"]
           },
-          completedQuestId: { type: Type.STRING }
+          completedQuestId: { type: Type.STRING },
+          triggeredEvent: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              type: { type: Type.STRING, enum: ['environmental', 'social', 'mystical', 'cataclysm'] },
+              level: { type: Type.STRING, enum: ['low', 'medium', 'high', 'critical'] },
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              duration: { type: Type.NUMBER }
+            },
+            required: ["id", "type", "level", "title", "description", "duration"]
+          }
         },
         required: ["narrative", "structuredNarrative", "musicQuery", "force"]
       }

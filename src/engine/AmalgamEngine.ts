@@ -21,6 +21,15 @@ export interface Quest {
   giverName?: string;
 }
 
+export interface WorldEvent {
+  id: string;
+  type: 'environmental' | 'social' | 'mystical' | 'cataclysm';
+  level: 'low' | 'medium' | 'high' | 'critical';
+  title: string;
+  description: string;
+  duration: number; // steps remaining
+}
+
 export interface EngineState {
   cp: number[];
   k: number[][];
@@ -34,6 +43,7 @@ export interface EngineState {
   worldMap: WorldMap;
   npcs: Entity[];
   quests: Quest[];
+  activeEvents: WorldEvent[];
 }
 
 export class AmalgamEngine {
@@ -56,6 +66,7 @@ export class AmalgamEngine {
       },
       npcs: initialWorld?.npcs || [],
       quests: [],
+      activeEvents: [],
     };
   }
 
@@ -84,7 +95,23 @@ export class AmalgamEngine {
     this.state.k = this.state.k.map(row => row.map(val => Math.max(0, Math.min(1, val + 0.01 * error))));
 
     this.state.step++;
+    
+    // Manage active events duration
+    this.state.activeEvents = this.state.activeEvents
+      .map(event => ({ ...event, duration: event.duration - 1 }))
+      .filter(event => event.duration > 0);
+
     return coherence;
+  }
+
+  public addWorldEvent(event: WorldEvent) {
+    if (!this.state.activeEvents.find(e => e.id === event.id)) {
+      this.state.activeEvents.push(event);
+    }
+  }
+
+  public removeWorldEvent(eventId: string) {
+    this.state.activeEvents = this.state.activeEvents.filter(e => e.id !== eventId);
   }
 
   public addToInventory(item: Entity) {
