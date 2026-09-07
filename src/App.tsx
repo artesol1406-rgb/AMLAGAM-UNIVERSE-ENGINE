@@ -4,11 +4,11 @@
  */
 
 import { useState, useEffect, useRef, FormEvent } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import { AmalgamEngine, Entity } from './engine/AmalgamEngine';
 import { NarrativeBlock, generateNarrative, initializeWorld } from './services/geminiService';
 import { jsPDF } from 'jspdf';
-import { Sparkles, History, Map as MapIcon, RotateCcw, Loader2, Send, Package, User, MapPin, Save, Download, HelpCircle, Music, ChevronDown, ChevronUp, ScrollText, Languages, UserCircle } from 'lucide-react';
+import { Sparkles, History, Map as MapIcon, RotateCcw, Loader2, Send, Package, User, MapPin, Save, Download, HelpCircle, Music, ChevronDown, ChevronUp, ScrollText, Languages, UserCircle, GripHorizontal, Minimize2, Maximize2, X } from 'lucide-react';
 
 type GameState = 'intro' | 'setup' | 'loading' | 'playing' | 'ending';
 type Message = { 
@@ -243,12 +243,14 @@ export default function App() {
   const [musicQuery, setMusicQuery] = useState('');
   const [customPlaylist, setCustomPlaylist] = useState('');
   const [showMusic, setShowMusic] = useState(false);
+  const [isMusicMinimized, setIsMusicMinimized] = useState(false);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [language, setLanguage] = useState<Language>('es');
 
   const t = TRANSLATIONS[language];
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const musicDragControls = useDragControls();
 
   const scrollToBottom = () => {
     if (scrollRef.current) {
@@ -339,83 +341,131 @@ export default function App() {
     let embedUrl = `https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(musicQuery + " no copyright")}&autoplay=1`;
     
     if (customPlaylist) {
-      try {
-        const url = new URL(customPlaylist);
-        const listId = url.searchParams.get('list');
-        if (listId) {
-          embedUrl = `https://www.youtube.com/embed/videoseries?list=${listId}&autoplay=1`;
+      const trimmed = customPlaylist.trim();
+      if (trimmed.includes('list=')) {
+        const listMatch = trimmed.match(/list=([a-zA-Z0-9_-]+)/);
+        if (listMatch && listMatch[1]) {
+          embedUrl = `https://www.youtube.com/embed/videoseries?list=${listMatch[1]}&autoplay=1`;
         }
-      } catch (e) {
-        // Not a valid URL, fallback to search
+      } else if (trimmed.includes('v=')) {
+        const vMatch = trimmed.match(/v=([a-zA-Z0-9_-]+)/);
+        if (vMatch && vMatch[1]) {
+          embedUrl = `https://www.youtube.com/embed/${vMatch[1]}?autoplay=1`;
+        }
+      } else if (trimmed.includes('youtu.be/')) {
+        const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]+)/);
+        if (shortMatch && shortMatch[1]) {
+          embedUrl = `https://www.youtube.com/embed/${shortMatch[1]}?autoplay=1`;
+        }
       }
     }
 
     return (
-      <div className="fixed top-24 right-6 w-64 bg-[#0a0a0a] border border-[#222] rounded-xl overflow-hidden z-30 shadow-2xl">
-        <div className="p-3 border-b border-[#222] flex justify-between items-center bg-[#111]">
-          <span className="text-[10px] uppercase tracking-widest text-[#00FFCC] flex items-center gap-2">
-            <Music className="w-3 h-3" /> Frecuencia
+      <motion.div 
+        drag
+        dragControls={musicDragControls}
+        dragListener={false}
+        dragMomentum={false}
+        dragElastic={0.05}
+        className="fixed top-24 right-6 w-72 md:w-80 bg-[#0a0a0a]/95 border border-[#222] hover:border-[#00FFCC]/40 rounded-xl overflow-hidden z-40 shadow-[0_10px_30px_rgba(0,0,0,0.8)] backdrop-blur-md select-none transition-colors"
+      >
+        <div 
+          onPointerDown={(e) => musicDragControls.start(e)}
+          className="p-3 border-b border-[#222] flex justify-between items-center bg-[#111] cursor-grab active:cursor-grabbing touch-none"
+        >
+          <span className="text-[10px] uppercase font-bold tracking-widest text-[#00FFCC] flex items-center gap-2">
+            <GripHorizontal className="w-4 h-4 text-[#555] hover:text-[#00FFCC] transition-colors" />
+            <Music className="w-3.5 h-3.5" /> Frecuencia
           </span>
-          <button onClick={() => setShowMusic(false)} className="text-[#555] hover:text-white text-xs">×</button>
+          <div className="flex items-center gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+            <button 
+              onClick={() => setIsMusicMinimized(!isMusicMinimized)} 
+              className="p-1 text-[#666] hover:text-white transition-colors rounded"
+              title={isMusicMinimized ? "Expandir" : "Minimizar"}
+            >
+              {isMusicMinimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+            </button>
+            <button 
+              onClick={() => setShowMusic(false)} 
+              className="p-1 text-[#666] hover:text-red-400 transition-colors rounded"
+              title="Cerrar"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-        <div className="p-2 border-b border-[#222] bg-[#050505]">
-          <input 
-            type="text" 
-            placeholder={t.playlistPlaceholder || "Playlist URL..."}
-            value={customPlaylist}
-            onChange={(e) => setCustomPlaylist(e.target.value)}
-            className="w-full bg-[#0a0a0a] border border-[#222] text-[10px] p-2 outline-none focus:border-[#00FFCC] transition-colors rounded"
-          />
+
+        <div className={isMusicMinimized ? 'hidden' : 'block'}>
+          <div className="p-2 border-b border-[#222] bg-[#050505]">
+            <input 
+              type="text" 
+              placeholder={t.playlistPlaceholder || "Pegar enlace de playlist..."}
+              value={customPlaylist}
+              onChange={(e) => setCustomPlaylist(e.target.value)}
+              className="w-full bg-[#0a0a0a] border border-[#222] text-[10px] p-2 outline-none focus:border-[#00FFCC] transition-colors rounded text-white placeholder:text-[#555]"
+            />
+          </div>
+          <div className="aspect-video w-full bg-black relative">
+            <iframe
+              key={embedUrl}
+              width="100%"
+              height="100%"
+              src={embedUrl}
+              title="YouTube music player"
+              frameBorder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            ></iframe>
+          </div>
         </div>
-        <div className="aspect-video">
-          <iframe
-            key={embedUrl}
-            width="100%"
-            height="100%"
-            src={embedUrl}
-            title="YouTube music player"
-            frameBorder="0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          ></iframe>
-        </div>
-      </div>
+      </motion.div>
     );
   };
 
   const startSimulation = async () => {
     setGameState('loading');
     
-    // Procedural World Generation
-    const tempEngine = new AmalgamEngine(birthDate, seed, playerName, complementarySeeds);
-    const worldData = await initializeWorld(seed, complementarySeeds, tempEngine.getPersonality(), language);
-    const newEngine = new AmalgamEngine(birthDate, seed, playerName, complementarySeeds, worldData);
-    setEngine(newEngine);
+    try {
+      // Procedural World Generation
+      const tempEngine = new AmalgamEngine(birthDate, seed, playerName, complementarySeeds);
+      const worldData = await initializeWorld(seed, complementarySeeds, tempEngine.getPersonality(), language);
+      const newEngine = new AmalgamEngine(birthDate, seed, playerName, complementarySeeds, worldData);
+      setEngine(newEngine);
 
-    const initialResponse = await generateNarrative({
-      seed,
-      complementarySeeds,
-      playerName,
-      arcano: newEngine.getState().arcano,
-      stage: newEngine.getStage(),
-      coherence: newEngine.getCoherence(),
-      mode: newEngine.getMode(),
-      personality: newEngine.getPersonality(),
-      history: [],
-      currentLocation: worldData.locations[0],
-      availableLocations: worldData.locations,
-      inventory: [],
-      activeEvents: [],
-      language,
-    });
+      const initialLocation = worldData.locations[0] || { id: 'loc_1', name: 'El Umbral', description: 'Origen del viaje', type: 'location' as const };
 
-    setMessages([{ 
-      role: 'assistant', 
-      content: initialResponse.narrative,
-      structured: initialResponse.structuredNarrative 
-    }]);
-    setMusicQuery(initialResponse.musicQuery);
-    setGameState('playing');
+      const initialResponse = await generateNarrative({
+        seed,
+        complementarySeeds,
+        playerName,
+        arcano: newEngine.getState().arcano,
+        stage: newEngine.getStage(),
+        coherence: newEngine.getCoherence(),
+        mode: newEngine.getMode(),
+        personality: newEngine.getPersonality(),
+        history: [],
+        currentLocation: initialLocation,
+        availableLocations: worldData.locations,
+        inventory: [],
+        activeEvents: [],
+        language,
+      });
+
+      const initialContent = initialResponse.narrative || 
+        initialResponse.structuredNarrative?.map(b => b.content).filter(Boolean).join('\n\n') || 
+        "El viaje comienza...";
+
+      setMessages([{ 
+        role: 'assistant', 
+        content: initialContent,
+        structured: initialResponse.structuredNarrative 
+      }]);
+      setMusicQuery(initialResponse.musicQuery || "ambient dark mystical music");
+      setGameState('playing');
+    } catch (err) {
+      console.error("Error starting simulation:", err);
+      setGameState('playing');
+    }
   };
 
   const handleAction = async (e?: FormEvent) => {
@@ -427,62 +477,83 @@ export default function App() {
     setMessages(prev => [...prev, { role: 'user', content: playerAction }]);
     setIsGenerating(true);
 
-    const state = engine.getState();
-    const currentLocation = state.worldMap.locations.find(l => l.id === state.worldMap.currentLocationId)!;
-    const availableLocations = state.worldMap.locations;
+    try {
+      const state = engine.getState();
+      const currentLocation = state.worldMap.locations.find(l => l.id === state.worldMap.currentLocationId)
+        || state.worldMap.locations[0]
+        || { id: 'loc_0', name: 'El Vórtice', description: 'Un nexo de posibilidades', type: 'location' as const };
+      const availableLocations = state.worldMap.locations;
 
-    const response = await generateNarrative({
-      seed,
-      complementarySeeds,
-      playerName,
-      arcano: state.arcano,
-      stage: engine.getStage(),
-      coherence: engine.getCoherence(),
-      mode: engine.getMode(),
-      personality: engine.getPersonality(),
-      history: messages,
-      playerAction,
-      currentLocation,
-      availableLocations,
-      inventory: state.inventory.map(i => i.name),
-      activeEvents: state.activeEvents,
-      language,
-    });
+      const response = await generateNarrative({
+        seed,
+        complementarySeeds,
+        playerName,
+        arcano: state.arcano,
+        stage: engine.getStage(),
+        coherence: engine.getCoherence(),
+        mode: engine.getMode(),
+        personality: engine.getPersonality(),
+        history: messages,
+        playerAction,
+        currentLocation,
+        availableLocations,
+        inventory: state.inventory.map(i => i.name),
+        activeEvents: state.activeEvents,
+        language,
+      });
 
-    if (response.triggeredEvent) {
-      engine.addWorldEvent(response.triggeredEvent);
+      if (response.triggeredEvent) {
+        engine.addWorldEvent(response.triggeredEvent);
+      }
+
+      if (response.puzzleSolved) {
+        // Solving a puzzle has a major impact on personality/coherence
+        engine.update(response.force * 2); 
+      } else {
+        engine.update(response.force);
+      }
+      
+      if (response.foundItem) {
+        engine.addToInventory(response.foundItem);
+      }
+
+      if (response.newLocationId) {
+        engine.moveTo(response.newLocationId);
+      }
+
+      if (response.newQuest) {
+        engine.addQuest(response.newQuest);
+      }
+
+      if (response.completedQuestId) {
+        engine.completeQuest(response.completedQuestId);
+      }
+
+      const content = response.narrative || 
+        response.structuredNarrative?.map(b => b.content).filter(Boolean).join('\n\n') || 
+        "El velo de la realidad permanece inmutable.";
+
+      setMessages(prev => [...prev, { 
+        role: 'assistant', 
+        content,
+        structured: response.structuredNarrative 
+      }]);
+      if (response.musicQuery) {
+        setMusicQuery(response.musicQuery);
+      }
+    } catch (err) {
+      console.error("Error executing action:", err);
+      setMessages(prev => [...prev, { 
+        role: 'assistant', 
+        content: "Una perturbación en el flujo temporal distorsiona la escena por un instante. Tu voluntad estabiliza la realidad.",
+        structured: [{
+          type: 'narration',
+          content: "Una perturbación en el flujo temporal distorsiona la escena por un instante. Tu voluntad estabiliza la realidad."
+        }]
+      }]);
+    } finally {
+      setIsGenerating(false);
     }
-
-    if (response.puzzleSolved) {
-      // Solving a puzzle has a major impact on personality/coherence
-      engine.update(response.force * 2); 
-    } else {
-      engine.update(response.force);
-    }
-    
-    if (response.foundItem) {
-      engine.addToInventory(response.foundItem);
-    }
-
-    if (response.newLocationId) {
-      engine.moveTo(response.newLocationId);
-    }
-
-    if (response.newQuest) {
-      engine.addQuest(response.newQuest);
-    }
-
-    if (response.completedQuestId) {
-      engine.completeQuest(response.completedQuestId);
-    }
-
-    setMessages(prev => [...prev, { 
-      role: 'assistant', 
-      content: response.narrative,
-      structured: response.structuredNarrative 
-    }]);
-    setMusicQuery(response.musicQuery);
-    setIsGenerating(false);
   };
 
   const resetGame = () => {
