@@ -1,6 +1,6 @@
 {
   "name": "Remix: Remix: Amalgam Engine V9",
-  "description": "Un motor de novela interactiva inmersiva basado en física simbólica y Arcanos, con narrativa generada por IA. con chatbot que tenga barra de desplazamiento vertical para navegar el texto generado.\n",
+  "description": "Motor de novela interactiva basado en física simbólica y Arcanos, complementado con la modalidad de Meta-IA Fractal autónoma de doble mente (Kernel Delta) en español emergente.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

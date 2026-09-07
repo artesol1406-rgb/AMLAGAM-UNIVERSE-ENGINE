@@ -7,8 +7,9 @@ import { useState, useEffect, useRef, FormEvent } from 'react';
 import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import { AmalgamEngine, Entity } from './engine/AmalgamEngine';
 import { NarrativeBlock, generateNarrative, initializeWorld } from './services/geminiService';
+import { MetaMindChat } from './components/MetaMindChat';
 import { jsPDF } from 'jspdf';
-import { Sparkles, History, Map as MapIcon, RotateCcw, Loader2, Send, Package, User, MapPin, Save, Download, HelpCircle, Music, ChevronDown, ChevronUp, ScrollText, Languages, UserCircle, GripHorizontal, Minimize2, Maximize2, X } from 'lucide-react';
+import { Sparkles, History, Map as MapIcon, RotateCcw, Loader2, Send, Package, User, MapPin, Save, Download, HelpCircle, Music, ChevronDown, ChevronUp, ScrollText, Languages, UserCircle, GripHorizontal, Minimize2, Maximize2, X, Cpu } from 'lucide-react';
 
 type GameState = 'intro' | 'setup' | 'loading' | 'playing' | 'ending';
 type Message = { 
@@ -229,6 +230,7 @@ const CinematicIntro = ({ onComplete }: { onComplete: () => void }) => {
 };
 
 export default function App() {
+  const [appMode, setAppMode] = useState<'story' | 'meta_mind'>('story');
   const [gameState, setGameState] = useState<GameState>('intro');
   const [playerName, setPlayerName] = useState('');
   const [birthDate, setBirthDate] = useState('1987-06-14');
@@ -596,6 +598,14 @@ export default function App() {
     doc.save(`Amalgam_History_${playerName}.pdf`);
   };
 
+  if (appMode === 'meta_mind') {
+    return (
+      <div className="h-screen h-[100dvh] bg-[#050609] text-[#d8dae2] overflow-y-auto custom-scrollbar flex flex-col">
+        <MetaMindChat onBackToStory={() => setAppMode('story')} />
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen h-[100dvh] bg-[#050505] text-[#E0E0E0] font-sans selection:bg-[#00FFCC] selection:text-[#050505] flex flex-col overflow-hidden">
       <AnimatePresence mode="wait">
@@ -694,6 +704,16 @@ export default function App() {
                   {t.load}
                 </button>
               </div>
+
+              <div className="mt-4 pt-4 border-t border-[#1a1a1a]">
+                <button
+                  onClick={() => setAppMode('meta_mind')}
+                  className="w-full py-3.5 px-4 bg-[#0b0e17] hover:bg-[#121826] border border-[#d9a441]/70 text-[#d9a441] rounded flex items-center justify-center gap-2 text-xs font-mono tracking-wider transition-all shadow-md group"
+                >
+                  <Cpu className="w-4 h-4 text-[#d9a441] group-hover:rotate-12 transition-transform" />
+                  <span>MODALIDAD META-IA FRACTAL · KERNEL DELTA (SIN LLM)</span>
+                </button>
+              </div>
             </div>
           </motion.div>
         )}
@@ -752,9 +772,19 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex flex-col items-end gap-1">
-                <span className="text-[10px] uppercase tracking-[0.3em] text-[#00FFCC] opacity-60">Sino</span>
-                <span className="text-sm font-bold tracking-widest">{engine.getState().arcano}</span>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setAppMode('meta_mind')}
+                  className="px-2.5 py-1 text-[10px] font-mono border border-[#d9a441]/60 text-[#d9a441] hover:bg-[#d9a441]/10 rounded flex items-center gap-1.5 transition-colors"
+                  title="Abrir Meta-IA Fractal (Kernel Delta)"
+                >
+                  <Cpu className="w-3 h-3 text-[#d9a441]" />
+                  <span className="hidden sm:inline">Meta-IA Fractal</span>
+                </button>
+                <div className="flex flex-col items-end gap-1">
+                  <span className="text-[10px] uppercase tracking-[0.3em] text-[#00FFCC] opacity-60">Sino</span>
+                  <span className="text-sm font-bold tracking-widest">{engine.getState().arcano}</span>
+                </div>
               </div>
             </header>
 
