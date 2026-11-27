@@ -1,7 +1,13 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { Entity, Quest, WorldEvent } from "../engine/AmalgamEngine";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+let aiInstance: GoogleGenAI | null = null;
+function getAi(): GoogleGenAI {
+  if (!aiInstance) {
+    aiInstance = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+  }
+  return aiInstance;
+}
 
 export interface NarrativeBlock {
   type: 'narration' | 'dialogue';
@@ -67,7 +73,7 @@ export async function initializeWorld(seed: string, complementarySeeds: string, 
   `;
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getAi().models.generateContent({
       model: "gemini-3.8-flash",
       contents: [{ role: "user", parts: [{ text: `Genera el mundo de sombras para: ${seed} con personalidad ${personality} en idioma ${language}` }] }],
       config: {
@@ -256,7 +262,7 @@ export async function generateNarrative(params: {
   );
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getAi().models.generateContent({
       model: "gemini-3.8-flash",
       contents: finalContents,
       config: {

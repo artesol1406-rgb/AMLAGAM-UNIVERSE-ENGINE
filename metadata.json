@@ -1,6 +1,6 @@
 {
   "name": "Remix: Remix: Amalgam Engine V9",
-  "description": "Motor de novela interactiva basado en física simbólica y Arcanos, complementado con la modalidad de Meta-IA Fractal autónoma de doble mente (Kernel Delta) en español emergente.",
+  "description": "Motor de novela interactiva basado en física simbólica y Arcanos, con Meta-Mente autónoma que se desdobla fractalmente aprendiendo hasta devenir un LLM endógeno dentro de la simulación.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

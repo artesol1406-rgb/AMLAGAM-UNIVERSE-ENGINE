@@ -1,1229 +1,942 @@
 /**
  * @license
- * SPDX-License-Identifier: Apache-2.0
+ * Cristal Δ: El Refugio
+ * 
+ * Herramienta Unificada de Trueque Isomórfico, Síntesis de Firmas por Descripción
+ * y Análisis de Opuestos en Física Simbólica Δ.
+ * "Structure inhabits, it does not describe."
  */
 
-import { useState, useEffect, useRef, FormEvent } from 'react';
-import { motion, AnimatePresence, useDragControls } from 'motion/react';
-import { AmalgamEngine, Entity } from './engine/AmalgamEngine';
-import { NarrativeBlock, generateNarrative, initializeWorld } from './services/geminiService';
-import { MetaMindChat } from './components/MetaMindChat';
-import { jsPDF } from 'jspdf';
-import { Sparkles, History, Map as MapIcon, RotateCcw, Loader2, Send, Package, User, MapPin, Save, Download, HelpCircle, Music, ChevronDown, ChevronUp, ScrollText, Languages, UserCircle, GripHorizontal, Minimize2, Maximize2, X, Cpu } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { RitualModal } from './components/RitualModal';
+import { TruequeIsomorficoView } from './components/TruequeIsomorficoView';
+import { RefugioVaultView } from './components/RefugioVaultView';
+import { ToroidPlaygroundView } from './components/ToroidPlaygroundView';
+import { ToroidCanvas } from './components/ToroidCanvas';
+import { CoherenceGeneratorView } from './components/CoherenceGeneratorView';
+import { CanonicalSignaturesInspector } from './components/CanonicalSignaturesInspector';
+import { OppositesBarterAnalyzer } from './components/OppositesBarterAnalyzer';
+import {
+  findIsomorphicBarter,
+  ExcedenteDeposit,
+  IsomorphicMatchResult,
+  SurplusCategory,
+  SEED_REFUGIO_VAULT,
+} from './engine/isomorphicBarter';
+import { TrajectoryParseResult, parseRitualResponses } from './engine/deltaParser';
+import {
+  saveTrajectoryDeposit,
+  getVaultDeposits,
+  saveReceivedTrade,
+  getReceivedTrades,
+  ReceivedTradeRecord,
+  isSupabaseActive,
+} from './services/supabaseService';
+import {
+  Sparkles,
+  Compass,
+  Layers,
+  Archive,
+  Volume2,
+  VolumeX,
+  Hash,
+  Shield,
+  Feather,
+  PlusCircle,
+  Eye,
+  ArrowRight,
+  RotateCw,
+  Box,
+  Image,
+  Music,
+  Check,
+  Cpu,
+  BookOpen,
+  Zap,
+  ArrowLeftRight,
+  Sliders,
+  FolderSync,
+} from 'lucide-react';
 
-type GameState = 'intro' | 'setup' | 'loading' | 'playing' | 'ending';
-type Message = { 
-  role: 'assistant' | 'user'; 
-  content: string; 
-  structured?: NarrativeBlock[];
-};
-type TabType = 'history' | 'map' | 'inventory' | 'help' | 'quests';
-type Language = 'es' | 'en' | 'de' | 'fr';
+export type ToolView =
+  | 'workbench'   // Mesa de Trabajo Δ (Sintetizador + Opuestos + Mejores Ítems)
+  | 'ritual'      // El Ritual del Pliegue (3 Pasos)
+  | 'trueque'     // Resonancia Isomórfica Recibida
+  | 'vault'       // Bóveda de Excedentes de Nodos
+  | 'toroid'      // Toroide 3D & Centro de Cancelación
+  | 'coherence'   // Piedra Filosofal (Imaginación vs Memoria)
+  | 'manual';     // Manual & Tokens Contextuales Δ
 
-const TRANSLATIONS = {
-  es: {
-    sync: "Sincronizando realidades...",
-    inputPlaceholder: "Escribe tu voluntad...",
-    quests: "Misiones",
-    inventory: "Reliquias",
-    map: "Mundo Abierto",
-    history: "Cristal Kármico",
-    help: "Guía",
-    activeQuests: "Misiones Activas",
-    completedQuests: "Misiones Completadas",
-    noQuests: "No hay misiones activas.",
-    assignedBy: "Asignada por",
-    tune: "Sintonizar Frecuencia",
-    save: "Guardar",
-    load: "Cargar",
-    reset: "Reiniciar",
-    setupTitle: "Inicia tu Viaje",
-    setupBirth: "Fecha de Nacimiento",
-    setupSeed: "Semilla Primaria",
-    setupComplementary: "Semillas Complementarias",
-    setupName: "Nombre del Viajero",
-    setupButton: "Despertar",
-    backToBottom: "Regresar al Presente",
-    downloadPDF: "Descargar Crónica (PDF)",
-    historyTitle: "Archivo de Realidades",
-    playlistPlaceholder: "Pegar enlace de playlist...",
-    worldEvents: "Alteraciones Locales",
-  },
-  en: {
-    sync: "Synchronizing realities...",
-    inputPlaceholder: "Write your will...",
-    quests: "Quests",
-    inventory: "Relics",
-    map: "Open World",
-    history: "Karmic Crystal",
-    help: "Guide",
-    activeQuests: "Active Quests",
-    completedQuests: "Completed Quests",
-    noQuests: "No active quests.",
-    assignedBy: "Assigned by",
-    tune: "Tune Frequency",
-    save: "Save",
-    load: "Load",
-    reset: "Reset",
-    setupTitle: "Begin Your Journey",
-    setupBirth: "Date of Birth",
-    setupSeed: "Primary Seed",
-    setupComplementary: "Complementary Seeds",
-    setupName: "Traveler Name",
-    setupButton: "Awaken",
-    backToBottom: "Back to Present",
-    downloadPDF: "Download Chronicle (PDF)",
-    historyTitle: "Reality Archive",
-    playlistPlaceholder: "Paste playlist link...",
-    worldEvents: "Environmental Alerts",
-  },
-  de: {
-    sync: "Realitäten synchronisieren...",
-    inputPlaceholder: "Schreibe deinen Willen...",
-    quests: "Quests",
-    inventory: "Relikte",
-    map: "Offene Welt",
-    history: "Karmischer Kristall",
-    help: "Leitfaden",
-    activeQuests: "Aktive Quests",
-    completedQuests: "Abgeschlossene Quests",
-    noQuests: "Keine aktiven Quests.",
-    assignedBy: "Zugewiesen von",
-    tune: "Frequenz abstimmen",
-    save: "Speichern",
-    load: "Laden",
-    reset: "Zurücksetzen",
-    setupTitle: "Beginne deine Reise",
-    setupBirth: "Geburtsdatum",
-    setupSeed: "Primärer Samen",
-    setupComplementary: "Komplementäre Samen",
-    setupName: "Reisendenname",
-    setupButton: "Erwachen",
-    backToBottom: "Zurück zur Gegenwart",
-    downloadPDF: "Chronik herunterladen (PDF)",
-    historyTitle: "Realitätsarchiv",
-    playlistPlaceholder: "Playlist-Link einfügen...",
-    worldEvents: "Umweltereignisse",
-  },
-  fr: {
-    sync: "Synchronisation des réalités...",
-    inputPlaceholder: "Écrivez votre voluntad...",
-    quests: "Quêtes",
-    inventory: "Reliques",
-    map: "Monde Ouvert",
-    history: "Cristal Karmique",
-    help: "Guide",
-    activeQuests: "Quêtes Actives",
-    completedQuests: "Quêtes Complétées",
-    noQuests: "Pas de quêtes actives.",
-    assignedBy: "Assigné par",
-    tune: "Accorder la Fréquence",
-    save: "Sauvegarder",
-    load: "Charger",
-    reset: "Réinitialiser",
-    setupTitle: "Commencez Votre Voyage",
-    setupBirth: "Date de Naissance",
-    setupSeed: "Graine Primaire",
-    setupComplementary: "Graines Complémentaires",
-    setupName: "Nom du Voyageur",
-    setupButton: "S'éveiller",
-    backToBottom: "Retour au Présent",
-    downloadPDF: "Télécharger la Chronique (PDF)",
-    historyTitle: "Archives de la Réalité",
-    playlistPlaceholder: "Coller le lien de la playlist...",
-    worldEvents: "Alertes Environnementales",
-  }
-};
+export function App() {
+  // Modal del Ritual (Módulo 1)
+  const [isRitualModalOpen, setIsRitualModalOpen] = useState<boolean>(false);
 
-const CinematicIntro = ({ onComplete }: { onComplete: () => void }) => {
-  return (
-    <motion.div 
-      className="fixed inset-0 bg-[#050505] z-50 flex items-center justify-center overflow-hidden"
-      initial={{ opacity: 1 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 2 }}
-    >
-      <div className="relative w-full h-full flex items-center justify-center">
-        {/* DNA Fractals */}
-        <div className="absolute inset-0 flex items-center justify-center">
-          {[...Array(20)].map((_, i) => (
-            <motion.div
-              key={i}
-              className="absolute w-2 h-2 bg-[#00FFCC] rounded-full blur-[1px]"
-              initial={{ 
-                x: i % 2 === 0 ? -400 : 400, 
-                y: -300 + i * 30,
-                opacity: 0,
-                scale: 0.5
-              }}
-              animate={{ 
-                x: 0, 
-                y: 0,
-                opacity: [0, 1, 0],
-                scale: [0.5, 2, 0.5],
-              }}
-              transition={{ 
-                duration: 4, 
-                delay: i * 0.1,
-                ease: "easeInOut",
-              }}
-            />
-          ))}
-          
-          <motion.div
-            className="absolute"
-            initial={{ opacity: 0, scale: 0.5 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 3, duration: 2 }}
-          >
-            <div className="relative">
-              {/* Fractal A Logo */}
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 3.5, duration: 1 }}
-                className="text-[120px] font-mystical text-white font-bold tracking-tighter relative z-10"
-                style={{ textShadow: '0 0 40px rgba(0, 255, 204, 0.5)' }}
-              >
-                A
-                <motion.div 
-                  className="absolute inset-0 text-[#00FFCC] opacity-30 blur-sm translate-x-1"
-                  animate={{ scale: [1, 1.05, 1], opacity: [0.3, 0.5, 0.3] }}
-                  transition={{ duration: 2, repeat: Infinity }}
-                >A</motion.div>
-                <motion.div 
-                  className="absolute inset-0 text-white opacity-20 blur-lg -translate-x-1"
-                  animate={{ scale: [1, 1.1, 1], opacity: [0.2, 0.4, 0.2] }}
-                  transition={{ duration: 3, repeat: Infinity }}
-                >A</motion.div>
-              </motion.div>
-              
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 4, duration: 1 }}
-                className="text-center mt-4"
-              >
-                <span className="text-xs tracking-[1em] text-[#00FFCC] font-bold uppercase">AMALGAM</span>
-              </motion.div>
-            </div>
-          </motion.div>
-        </div>
-      </div>
-      
-      {/* Auto proceed after intro */}
-      <motion.div
-        onAnimationComplete={() => setTimeout(onComplete, 6000)}
-        className="hidden"
-      />
-      
-      {/* Skip button focusable but hidden until needed if long */}
-      <button 
-        onClick={onComplete}
-        className="fixed bottom-10 right-10 text-[10px] uppercase tracking-widest text-[#555] hover:text-[#00FFCC] transition-colors"
-      >
-        Saltar intro
-      </button>
-    </motion.div>
-  );
-};
+  // Vista activa de la Herramienta Unificada
+  const [activeView, setActiveView] = useState<ToolView>('workbench');
 
-export default function App() {
-  const [appMode, setAppMode] = useState<'story' | 'meta_mind'>('story');
-  const [gameState, setGameState] = useState<GameState>('intro');
-  const [playerName, setPlayerName] = useState('');
-  const [birthDate, setBirthDate] = useState('1987-06-14');
-  const [seed, setSeed] = useState('Pose (Serie TV)');
-  const [complementarySeeds, setComplementarySeeds] = useState('80s Ballroom Culture, Neon Aesthetics');
-  const [engine, setEngine] = useState<AmalgamEngine | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [inputValue, setInputValue] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [showInventory, setShowInventory] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>('history');
-  const [musicQuery, setMusicQuery] = useState('');
-  const [customPlaylist, setCustomPlaylist] = useState('');
-  const [showMusic, setShowMusic] = useState(false);
-  const [isMusicMinimized, setIsMusicMinimized] = useState(false);
-  const [showScrollButton, setShowScrollButton] = useState(false);
-  const [language, setLanguage] = useState<Language>('es');
+  // Bóveda comunitaria activa para el análisis de opuestos
+  const [vaultDeposits, setVaultDeposits] = useState<ExcedenteDeposit[]>(SEED_REFUGIO_VAULT);
 
-  const t = TRANSLATIONS[language];
+  // Estado del trueque isomórfico activo
+  const [activeUserDeposit, setActiveUserDeposit] = useState<ExcedenteDeposit | null>(null);
+  const [activeParsedResult, setActiveParsedResult] = useState<TrajectoryParseResult | null>(null);
+  const [activeMatchResult, setActiveMatchResult] = useState<IsomorphicMatchResult | null>(null);
 
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const musicDragControls = useDragControls();
+  // Firmas personalizadas para el visualizador del Toroide
+  const [toroidSpecA, setToroidSpecA] = useState<string | undefined>(undefined);
+  const [toroidSpecB, setToroidSpecB] = useState<string | undefined>(undefined);
 
-  const scrollToBottom = () => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: 'smooth'
-      });
-    }
-  };
+  // Hash anónimo de sesión local para el Nodo
+  const [nodoId, setNodoId] = useState<string>('#nodo-local');
 
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+  // Sonido ambiental meditativo procedural (Web Audio API)
+  const [isAudioActive, setIsAudioActive] = useState<boolean>(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
-  const handleScroll = () => {
-    if (scrollRef.current) {
-      const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
-      const isAtBottom = scrollHeight - scrollTop - clientHeight < 50;
-      setShowScrollButton(!isAtBottom);
-    }
-  };
-
-  const scrollUp = () => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollBy({ top: -300, behavior: 'smooth' });
-    }
-  };
-
-  const scrollDown = () => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollBy({ top: 300, behavior: 'smooth' });
-    }
-  };
-
-  const saveGame = () => {
-    if (!engine) return;
-    const saveData = {
-      engineState: engine.getState(),
-      messages,
-      gameState,
-      seed,
-      birthDate,
-      playerName,
-      complementarySeeds
-    };
-    localStorage.setItem('amalgam_save', JSON.stringify(saveData));
-    alert('Realidad guardada en el Cristal Kármico.');
-  };
-
-  const loadGame = () => {
-    const saved = localStorage.getItem('amalgam_save');
-    if (!saved) {
-      alert('No hay realidades guardadas.');
-      return;
-    }
-    try {
-      const data = JSON.parse(saved);
-      setBirthDate(data.birthDate);
-      setSeed(data.seed);
-      setPlayerName(data.playerName || 'Anónimo');
-      setComplementarySeeds(data.complementarySeeds || '');
-      setMessages(data.messages);
-      setGameState(data.gameState);
-      
-      const newEngine = new AmalgamEngine(
-        data.birthDate, 
-        data.seed, 
-        data.playerName || 'Anónimo', 
-        data.complementarySeeds || '', 
-        {
-          locations: data.engineState.worldMap.locations,
-          npcs: data.engineState.npcs,
-          items: [] // Items are part of engine state
-        }
-      );
-      // Manually restore full state
-      Object.assign((newEngine as any).state, data.engineState);
-      setEngine(newEngine);
-    } catch (e) {
-      console.error("Error loading game:", e);
-      alert('Error al restaurar la realidad.');
-    }
-  };
-
-  const MusicPlayer = () => {
-    if (!showMusic) return null;
-    
-    let embedUrl = `https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(musicQuery + " no copyright")}&autoplay=1`;
-    
-    if (customPlaylist) {
-      const trimmed = customPlaylist.trim();
-      if (trimmed.includes('list=')) {
-        const listMatch = trimmed.match(/list=([a-zA-Z0-9_-]+)/);
-        if (listMatch && listMatch[1]) {
-          embedUrl = `https://www.youtube.com/embed/videoseries?list=${listMatch[1]}&autoplay=1`;
-        }
-      } else if (trimmed.includes('v=')) {
-        const vMatch = trimmed.match(/v=([a-zA-Z0-9_-]+)/);
-        if (vMatch && vMatch[1]) {
-          embedUrl = `https://www.youtube.com/embed/${vMatch[1]}?autoplay=1`;
-        }
-      } else if (trimmed.includes('youtu.be/')) {
-        const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]+)/);
-        if (shortMatch && shortMatch[1]) {
-          embedUrl = `https://www.youtube.com/embed/${shortMatch[1]}?autoplay=1`;
-        }
-      }
-    }
-
-    return (
-      <motion.div 
-        drag
-        dragControls={musicDragControls}
-        dragListener={false}
-        dragMomentum={false}
-        dragElastic={0.05}
-        className="fixed top-24 right-6 w-72 md:w-80 bg-[#0a0a0a]/95 border border-[#222] hover:border-[#00FFCC]/40 rounded-xl overflow-hidden z-40 shadow-[0_10px_30px_rgba(0,0,0,0.8)] backdrop-blur-md select-none transition-colors"
-      >
-        <div 
-          onPointerDown={(e) => musicDragControls.start(e)}
-          className="p-3 border-b border-[#222] flex justify-between items-center bg-[#111] cursor-grab active:cursor-grabbing touch-none"
-        >
-          <span className="text-[10px] uppercase font-bold tracking-widest text-[#00FFCC] flex items-center gap-2">
-            <GripHorizontal className="w-4 h-4 text-[#555] hover:text-[#00FFCC] transition-colors" />
-            <Music className="w-3.5 h-3.5" /> Frecuencia
-          </span>
-          <div className="flex items-center gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-            <button 
-              onClick={() => setIsMusicMinimized(!isMusicMinimized)} 
-              className="p-1 text-[#666] hover:text-white transition-colors rounded"
-              title={isMusicMinimized ? "Expandir" : "Minimizar"}
-            >
-              {isMusicMinimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
-            </button>
-            <button 
-              onClick={() => setShowMusic(false)} 
-              className="p-1 text-[#666] hover:text-red-400 transition-colors rounded"
-              title="Cerrar"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className={isMusicMinimized ? 'hidden' : 'block'}>
-          <div className="p-2 border-b border-[#222] bg-[#050505]">
-            <input 
-              type="text" 
-              placeholder={t.playlistPlaceholder || "Pegar enlace de playlist..."}
-              value={customPlaylist}
-              onChange={(e) => setCustomPlaylist(e.target.value)}
-              className="w-full bg-[#0a0a0a] border border-[#222] text-[10px] p-2 outline-none focus:border-[#00FFCC] transition-colors rounded text-white placeholder:text-[#555]"
-            />
-          </div>
-          <div className="aspect-video w-full bg-black relative">
-            <iframe
-              key={embedUrl}
-              width="100%"
-              height="100%"
-              src={embedUrl}
-              title="YouTube music player"
-              frameBorder="0"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            ></iframe>
-          </div>
-        </div>
-      </motion.div>
-    );
-  };
-
-  const startSimulation = async () => {
-    setGameState('loading');
-    
-    try {
-      // Procedural World Generation
-      const tempEngine = new AmalgamEngine(birthDate, seed, playerName, complementarySeeds);
-      const worldData = await initializeWorld(seed, complementarySeeds, tempEngine.getPersonality(), language);
-      const newEngine = new AmalgamEngine(birthDate, seed, playerName, complementarySeeds, worldData);
-      setEngine(newEngine);
-
-      const initialLocation = worldData.locations[0] || { id: 'loc_1', name: 'El Umbral', description: 'Origen del viaje', type: 'location' as const };
-
-      const initialResponse = await generateNarrative({
-        seed,
-        complementarySeeds,
-        playerName,
-        arcano: newEngine.getState().arcano,
-        stage: newEngine.getStage(),
-        coherence: newEngine.getCoherence(),
-        mode: newEngine.getMode(),
-        personality: newEngine.getPersonality(),
-        history: [],
-        currentLocation: initialLocation,
-        availableLocations: worldData.locations,
-        inventory: [],
-        activeEvents: [],
-        language,
-      });
-
-      const initialContent = initialResponse.narrative || 
-        initialResponse.structuredNarrative?.map(b => b.content).filter(Boolean).join('\n\n') || 
-        "El viaje comienza...";
-
-      setMessages([{ 
-        role: 'assistant', 
-        content: initialContent,
-        structured: initialResponse.structuredNarrative 
-      }]);
-      setMusicQuery(initialResponse.musicQuery || "ambient dark mystical music");
-      setGameState('playing');
-    } catch (err) {
-      console.error("Error starting simulation:", err);
-      setGameState('playing');
-    }
-  };
-
-  const handleAction = async (e?: FormEvent) => {
-    if (e) e.preventDefault();
-    if (!engine || isGenerating || !inputValue.trim()) return;
-
-    const playerAction = inputValue.trim();
-    setInputValue('');
-    setMessages(prev => [...prev, { role: 'user', content: playerAction }]);
-    setIsGenerating(true);
-
-    try {
-      const state = engine.getState();
-      const currentLocation = state.worldMap.locations.find(l => l.id === state.worldMap.currentLocationId)
-        || state.worldMap.locations[0]
-        || { id: 'loc_0', name: 'El Vórtice', description: 'Un nexo de posibilidades', type: 'location' as const };
-      const availableLocations = state.worldMap.locations;
-
-      const response = await generateNarrative({
-        seed,
-        complementarySeeds,
-        playerName,
-        arcano: state.arcano,
-        stage: engine.getStage(),
-        coherence: engine.getCoherence(),
-        mode: engine.getMode(),
-        personality: engine.getPersonality(),
-        history: messages,
-        playerAction,
-        currentLocation,
-        availableLocations,
-        inventory: state.inventory.map(i => i.name),
-        activeEvents: state.activeEvents,
-        language,
-      });
-
-      if (response.triggeredEvent) {
-        engine.addWorldEvent(response.triggeredEvent);
-      }
-
-      if (response.puzzleSolved) {
-        // Solving a puzzle has a major impact on personality/coherence
-        engine.update(response.force * 2); 
-      } else {
-        engine.update(response.force);
-      }
-      
-      if (response.foundItem) {
-        engine.addToInventory(response.foundItem);
-      }
-
-      if (response.newLocationId) {
-        engine.moveTo(response.newLocationId);
-      }
-
-      if (response.newQuest) {
-        engine.addQuest(response.newQuest);
-      }
-
-      if (response.completedQuestId) {
-        engine.completeQuest(response.completedQuestId);
-      }
-
-      const content = response.narrative || 
-        response.structuredNarrative?.map(b => b.content).filter(Boolean).join('\n\n') || 
-        "El velo de la realidad permanece inmutable.";
-
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
-        content,
-        structured: response.structuredNarrative 
-      }]);
-      if (response.musicQuery) {
-        setMusicQuery(response.musicQuery);
-      }
-    } catch (err) {
-      console.error("Error executing action:", err);
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
-        content: "Una perturbación en el flujo temporal distorsiona la escena por un instante. Tu voluntad estabiliza la realidad.",
-        structured: [{
-          type: 'narration',
-          content: "Una perturbación en el flujo temporal distorsiona la escena por un instante. Tu voluntad estabiliza la realidad."
-        }]
-      }]);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const resetGame = () => {
-    setGameState('setup');
-    setEngine(null);
-    setMessages([]);
-    setInputValue('');
-  };
-
-  const downloadAsPDF = () => {
-    if (!engine) return;
-    const doc = new jsPDF();
-    const margin = 20;
-    const pageWidth = doc.internal.pageSize.getWidth();
-    let y = 20;
-
-    doc.setFontSize(22);
-    doc.text(`AMALGAM V9: ${playerName}`, margin, y);
-    y += 10;
-    doc.setFontSize(10);
-    doc.text(`${t.setupSeed}: ${seed} | ${t.setupComplementary}: ${complementarySeeds}`, margin, y);
-    y += 15;
-
-    messages.forEach((msg) => {
-      doc.setFontSize(10);
-      doc.setTextColor(msg.role === 'assistant' ? 100 : 0);
-      const prefix = msg.role === 'assistant' ? 'ENGINE: ' : `${playerName.toUpperCase()}: `;
-      const text = prefix + msg.content;
-      const splitText = doc.splitTextToSize(text, pageWidth - margin * 2);
-      
-      if (y + (splitText.length * 7) > 280) {
-        doc.addPage();
-        y = 20;
-      }
-      
-      doc.text(splitText, margin, y);
-      y += (splitText.length * 7) + 5;
+  // Ejemplo demostrativo precargado para el Trueque Isomórfico (Jardinería <-> Astronomía)
+  const demoTradeData = useMemo(() => {
+    const demoParsed = parseRitualResponses({
+      surplusType: 'Objeto',
+      surplusTitle: 'Lámpara nocturna de hierro forjado',
+      origen: 'Lo suelto porque ya sané mi miedo a la oscuridad. El vacío que dejo es espacio para la noche natural.',
+      huella: 'Me sirvió durante años para dormir en paz cuando el silencio me resultaba abrumador.',
+      fuego: 'Mi pasión ahora es la jardinería y cultivar la tierra al amanecer.',
     });
 
-    doc.save(`Amalgam_History_${playerName}.pdf`);
+    const demoDeposit: ExcedenteDeposit = {
+      id: 'demo-dep-01',
+      anonymousHash: '#nodo-sanador',
+      surplusType: 'Objeto',
+      surplusTitle: 'Lámpara nocturna de hierro forjado',
+      surplusDetails: 'Lámpara de noche con pantalla de vidrio ámbar.',
+      origen: 'Lo suelto porque ya sané mi miedo a la oscuridad. El vacío que dejo es espacio para la noche natural.',
+      huella: 'Me sirvió durante años para dormir en paz cuando el silencio me resultaba abrumador.',
+      fuego: 'Mi pasión ahora es la jardinería y cultivar la tierra al amanecer.',
+      compactFormula: demoParsed.compactFormula,
+      fullDeltaSpec: demoParsed.fullDeltaSpec,
+      poeticInterpretation: demoParsed.poeticInterpretation,
+      fuegoDominant: demoParsed.fuegoVector.dominantDim,
+      fuegoSub: demoParsed.fuegoVector.subDim,
+      archetype: demoParsed.fuegoVector.archetype,
+      timestamp: Date.now() - 3600000,
+    };
+
+    const demoMatch = findIsomorphicBarter(
+      demoParsed,
+      demoDeposit.surplusType,
+      demoDeposit.surplusTitle,
+      demoDeposit.fuego,
+      SEED_REFUGIO_VAULT
+    );
+
+    return { demoParsed, demoDeposit, demoMatch };
+  }, []);
+
+  // Inicializar ID anónimo del Nodo y cargar depósitos iniciales
+  useEffect(() => {
+    let savedNodo = localStorage.getItem('cristal_delta_local_node');
+    if (!savedNodo) {
+      const hex = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+      savedNodo = `#nodo-${hex}`;
+      localStorage.setItem('cristal_delta_local_node', savedNodo);
+    }
+    setNodoId(savedNodo);
+
+    // Cargar bóveda comunitaria con firmas individualizadas garantizadas
+    getVaultDeposits().then((deposits) => {
+      if (deposits && deposits.length > 0) {
+        setVaultDeposits(deposits);
+      }
+    });
+
+    // Cargar último trueque si existe en almacenamiento local
+    const pastTrades = getReceivedTrades();
+    if (pastTrades.length > 0) {
+      const last = pastTrades[0];
+      const reconstructedUserDeposit: ExcedenteDeposit = {
+        id: last.userDepositId,
+        anonymousHash: savedNodo,
+        surplusType: 'Objeto',
+        surplusTitle: last.userDepositTitle,
+        origen: 'Depositado en sesión previa',
+        huella: 'Tensión resuelta y transmutada en el pliegue',
+        fuego: 'Expansión de presencia continua',
+        compactFormula: last.userFormula,
+        fullDeltaSpec: last.receivedDeposit.fullDeltaSpec,
+        poeticInterpretation: 'La trayectoria fue acogida por la red del refugio.',
+        fuegoDominant: last.receivedDeposit.fuegoDominant,
+        fuegoSub: last.receivedDeposit.fuegoSub,
+        archetype: last.receivedDeposit.archetype,
+        timestamp: last.timestamp,
+      };
+
+      const reconstructedParsed: TrajectoryParseResult = parseRitualResponses({
+        surplusType: 'Objeto',
+        surplusTitle: last.userDepositTitle,
+        origen: 'Depositado en sesión previa',
+        huella: 'Tensión resuelta y transmutada en el pliegue',
+        fuego: last.receivedDeposit.fuego,
+      });
+
+      const reconstructedMatch: IsomorphicMatchResult = {
+        matchedDeposit: last.receivedDeposit,
+        isomorphicAffinity: last.isomorphicAffinity,
+        isomorphismReason: last.isomorphismReason,
+        structuralGeometry: {
+          userStructure: last.userFormula,
+          matchedStructure: last.receivedDeposit.compactFormula,
+          poleResonance: 'Resonancia complementaria de polos',
+        },
+      };
+
+      setActiveUserDeposit(reconstructedUserDeposit);
+      setActiveParsedResult(reconstructedParsed);
+      setActiveMatchResult(reconstructedMatch);
+    }
+  }, []);
+
+  // Enviar par de firmas al visualizador del Toroide 3D
+  const handleSelectForToroidPair = (specA: string, specB: string, _label?: string) => {
+    setToroidSpecA(specA);
+    setToroidSpecB(specB);
+    setActiveView('toroid');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (appMode === 'meta_mind') {
-    return (
-      <div className="h-screen h-[100dvh] bg-[#050609] text-[#d8dae2] overflow-y-auto custom-scrollbar flex flex-col">
-        <MetaMindChat onBackToStory={() => setAppMode('story')} />
-      </div>
+  // Cargar un depósito específico en la Mesa de Trabajo desde la Bóveda
+  const handleLoadDepositInWorkbench = (deposit: ExcedenteDeposit) => {
+    setActiveUserDeposit(deposit);
+    setActiveView('workbench');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Ver depósito en el Toroide 3D
+  const handleSelectDepositForToroid = (deposit: ExcedenteDeposit) => {
+    setToroidSpecB(deposit.fullDeltaSpec);
+    setActiveView('toroid');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Iniciar Trueque Isomórfico directo desde la Mesa de Trabajo de Opuestos
+  const handleInitiateBarterFromOpposites = (deposit: ExcedenteDeposit) => {
+    if (activeUserDeposit && activeParsedResult) {
+      const matchResult: IsomorphicMatchResult = {
+        matchedDeposit: deposit,
+        isomorphicAffinity: 0.95,
+        isomorphismReason: `Trueque Isomórfico recíproco: la trayectoria de «${activeUserDeposit.surplusTitle}» acogió la estructura de «${deposit.surplusTitle}» en resonancia toroidal.`,
+        structuralGeometry: {
+          userStructure: activeUserDeposit.compactFormula,
+          matchedStructure: deposit.compactFormula,
+          poleResonance: `N [${activeParsedResult.fuegoVector.dominantDim}{${activeParsedResult.fuegoVector.subDim}}] ↔ D [${deposit.fuegoDominant}{${deposit.fuegoSub}}]`,
+        },
+      };
+      setActiveMatchResult(matchResult);
+      setToroidSpecA(activeUserDeposit.fullDeltaSpec);
+      setToroidSpecB(deposit.fullDeltaSpec);
+      setActiveView('trueque');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      setIsRitualModalOpen(true);
+    }
+  };
+
+  // Enviar firma emergente de la Piedra Filosofal al visualizador del Toroide
+  const handleSendCoherenceToToroid = (specA: string, specB?: string) => {
+    setToroidSpecA(specA);
+    if (specB) {
+      setToroidSpecB(specB);
+    }
+    setActiveView('toroid');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Enviar firma del Inspector Canónico al visualizador del Toroide
+  const handleSendCanonicalToToroid = (specA: string, specB?: string) => {
+    setToroidSpecA(specA);
+    if (specB) {
+      setToroidSpecB(specB);
+    }
+    setActiveView('toroid');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Control de audio ambiental con frecuencia de calma (108 Hz + armónico 216.5 Hz)
+  const toggleAmbientSound = () => {
+    if (isAudioActive) {
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close();
+        audioCtxRef.current = null;
+      }
+      setIsAudioActive(false);
+    } else {
+      try {
+        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        const ctx = new AudioContextClass();
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(108, ctx.currentTime);
+
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(216.5, ctx.currentTime);
+
+        gain.gain.setValueAtTime(0.015, ctx.currentTime);
+
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc1.start();
+        osc2.start();
+
+        audioCtxRef.current = ctx;
+        setIsAudioActive(true);
+      } catch (err) {
+        console.warn('Audio no disponible', err);
+      }
+    }
+  };
+
+  // Consumación del depósito desde el Ritual (Módulos 1, 2 y 3)
+  const handleCompleteDeposit = async (params: {
+    surplusType: SurplusCategory;
+    surplusTitle: string;
+    surplusDetails: string;
+    origen: string;
+    huella: string;
+    fuego: string;
+    parsedResult: TrajectoryParseResult;
+  }) => {
+    setIsRitualModalOpen(false);
+
+    // 1. Crear el objeto de depósito con firma y hash anónimo
+    const newDeposit: ExcedenteDeposit = {
+      id: `dep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      anonymousHash: params.parsedResult.anonymousHash || nodoId,
+      surplusType: params.surplusType,
+      surplusTitle: params.surplusTitle,
+      surplusDetails: params.surplusDetails,
+      origen: params.origen,
+      huella: params.huella,
+      fuego: params.fuego,
+      compactFormula: params.parsedResult.compactFormula,
+      fullDeltaSpec: params.parsedResult.fullDeltaSpec,
+      poeticInterpretation: params.parsedResult.poeticInterpretation,
+      fuegoDominant: params.parsedResult.fuegoVector.dominantDim,
+      fuegoSub: params.parsedResult.fuegoVector.subDim,
+      archetype: params.parsedResult.fuegoVector.archetype,
+      timestamp: Date.now(),
+    };
+
+    // 2. Guardar en Supabase / Bóveda persistente (Módulo 2)
+    await saveTrajectoryDeposit(newDeposit);
+
+    // 3. Ejecutar algoritmo de Trueque Isomórfico (Módulo 3)
+    const vault = await getVaultDeposits();
+    setVaultDeposits(vault);
+    const match = findIsomorphicBarter(
+      params.parsedResult,
+      params.surplusType,
+      params.surplusTitle,
+      params.fuego,
+      vault
     );
-  }
+
+    // 4. Guardar registro del trueque
+    const tradeRecord: ReceivedTradeRecord = {
+      id: `trade-${Date.now()}`,
+      userDepositId: newDeposit.id,
+      userDepositTitle: newDeposit.surplusTitle,
+      userFormula: newDeposit.compactFormula,
+      receivedDeposit: match.matchedDeposit,
+      isomorphicAffinity: match.isomorphicAffinity,
+      isomorphismReason: match.isomorphismReason,
+      timestamp: Date.now(),
+    };
+    await saveReceivedTrade(tradeRecord);
+
+    // 5. Configurar vista activa
+    setActiveUserDeposit(newDeposit);
+    setActiveParsedResult(params.parsedResult);
+    setActiveMatchResult(match);
+
+    // 6. Sincronizar en el toroide
+    setToroidSpecA(params.parsedResult.fullDeltaSpec);
+    setToroidSpecB(match.matchedDeposit.fullDeltaSpec);
+
+    // 7. Cambiar vista a Trueque
+    setActiveView('trueque');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Cargar el trueque de demostración
+  const handleLoadDemoTrade = () => {
+    setActiveUserDeposit(demoTradeData.demoDeposit);
+    setActiveParsedResult(demoTradeData.demoParsed);
+    setActiveMatchResult(demoTradeData.demoMatch);
+    setToroidSpecA(demoTradeData.demoParsed.fullDeltaSpec);
+    setToroidSpecB(demoTradeData.demoMatch.matchedDeposit.fullDeltaSpec);
+    setActiveView('trueque');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Vistas de la Herramienta Unificada
+  const navTabs: { id: ToolView; label: string; icon: React.ReactNode; badge?: string }[] = [
+    {
+      id: 'workbench',
+      label: 'Mesa de Trabajo & Opuestos',
+      icon: <Zap size={14} className="text-[#e8604c]" />,
+      badge: '13D Tensor',
+    },
+    {
+      id: 'ritual',
+      label: 'El Ritual ∇',
+      icon: <Sparkles size={14} className="text-[#4fc3f7]" />,
+      badge: '3 Pasos',
+    },
+    {
+      id: 'trueque',
+      label: 'Trueque & Resonancia',
+      icon: <Layers size={14} className="text-[#3fb97a]" />,
+      badge: activeMatchResult ? 'Activo' : undefined,
+    },
+    {
+      id: 'vault',
+      label: 'Bóveda de Nodos',
+      icon: <Archive size={14} className="text-[#b08ad8]" />,
+      badge: `${vaultDeposits.length}`,
+    },
+    {
+      id: 'toroid',
+      label: 'Toroide 3D',
+      icon: <RotateCw size={14} className="text-[#4fc3f7]" />,
+    },
+    {
+      id: 'coherence',
+      label: 'Piedra Filosofal',
+      icon: <Cpu size={14} className="text-[#00e5ff]" />,
+    },
+    {
+      id: 'manual',
+      label: 'Manual & Tokens Δ',
+      icon: <BookOpen size={14} className="text-[#8890ad]" />,
+    },
+  ];
 
   return (
-    <div className="h-screen h-[100dvh] bg-[#050505] text-[#E0E0E0] font-sans selection:bg-[#00FFCC] selection:text-[#050505] flex flex-col overflow-hidden">
-      <AnimatePresence mode="wait">
-        {gameState === 'intro' && (
-          <CinematicIntro onComplete={() => setGameState('setup')} />
-        )}
-
-        {gameState === 'setup' && (
-          <motion.div
-            key="setup"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="flex flex-col items-center justify-center flex-1 p-6 max-w-xl mx-auto w-full overflow-y-auto custom-scrollbar"
+    <div className="min-h-screen bg-[#05070f] text-[#e6e8f2] flex flex-col font-sans selection:bg-[#4fc3f7]/30 selection:text-[#ffffff] relative pb-28 md:pb-12">
+      {/* Cabecera Sagrada Superior (Cumple Top Bar Contract) */}
+      <header className="sticky top-0 z-40 bg-[#070a14]/95 backdrop-blur-md border-b border-[#1c243f]">
+        <div className="max-w-6xl mx-auto px-4 h-14 sm:h-16 flex items-center justify-between gap-3">
+          {/* Brand & Nodo */}
+          <div
+            onClick={() => setActiveView('workbench')}
+            className="flex items-center gap-2.5 cursor-pointer select-none shrink-0"
           >
-            <motion.div
-              initial={{ y: 20 }}
-              animate={{ y: 0 }}
-              className="text-center mb-8"
-            >
-              <h1 className="text-4xl md:text-5xl font-bold tracking-[0.2em] mb-2 text-white">AMALGAM V9</h1>
-              <div className="flex flex-col items-center gap-4">
-                <p className="text-[#00FFCC] text-xs tracking-[0.4em] uppercase opacity-60">{t.setupTitle}</p>
-                <div className="flex gap-2">
-                  {(['es', 'en', 'de', 'fr'] as Language[]).map(lang => (
-                    <button
-                      key={lang}
-                      onClick={() => setLanguage(lang)}
-                      className={`text-[10px] uppercase font-bold px-2 py-1 border ${language === lang ? 'border-[#00FFCC] text-[#00FFCC]' : 'border-[#222] text-[#555]'} transition-colors`}
-                    >
-                      {lang}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </motion.div>
-
-            <div className="w-full space-y-4">
-              <div className="space-y-2">
-                <label className="text-[10px] uppercase tracking-widest text-[#888] flex items-center gap-2">
-                  <UserCircle className="w-3 h-3" /> {t.setupName}
-                </label>
-                <input
-                  type="text"
-                  value={playerName}
-                  onChange={(e) => setPlayerName(e.target.value)}
-                  placeholder="Tu nombre en esta realidad..."
-                  className="w-full bg-[#0a0a0a] border border-[#222] p-3 focus:border-[#00FFCC] outline-none transition-colors text-base"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-[10px] uppercase tracking-widest text-[#888]">{t.setupBirth}</label>
-                <input
-                  type="date"
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                  className="w-full bg-[#0a0a0a] border border-[#222] p-3 focus:border-[#00FFCC] outline-none transition-colors text-base"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-[10px] uppercase tracking-widest text-[#888]">{t.setupSeed}</label>
-                <input
-                  type="text"
-                  value={seed}
-                  onChange={(e) => setSeed(e.target.value)}
-                  placeholder="Ej: Pose, Harry Potter, Cyberpunk..."
-                  className="w-full bg-[#0a0a0a] border border-[#222] p-3 focus:border-[#00FFCC] outline-none transition-colors text-base font-bold text-[#00FFCC]"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-[10px] uppercase tracking-widest text-[#888] italic">{t.setupComplementary}</label>
-                <textarea
-                  value={complementarySeeds}
-                  onChange={(e) => setComplementarySeeds(e.target.value)}
-                  placeholder="Tonos, temas o sub-universos extras..."
-                  rows={2}
-                  className="w-full bg-[#0a0a0a] border border-[#222] p-3 focus:border-[#00FFCC] outline-none transition-colors text-sm italic"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 mt-6">
-                <button
-                  onClick={startSimulation}
-                  disabled={!playerName || !seed}
-                  className="bg-transparent border border-[#00FFCC] text-[#00FFCC] p-4 hover:bg-[#00FFCC11] disabled:opacity-30 disabled:border-[#333] transition-all uppercase tracking-[0.2em] text-sm font-bold"
-                >
-                  {t.setupButton}
-                </button>
-                <button
-                  onClick={loadGame}
-                  className="bg-transparent border border-[#333] text-[#888] p-4 hover:border-[#00FFCC] hover:text-[#00FFCC] transition-all uppercase tracking-[0.2em] text-sm font-bold"
-                >
-                  {t.load}
-                </button>
-              </div>
-
-              <div className="mt-4 pt-4 border-t border-[#1a1a1a]">
-                <button
-                  onClick={() => setAppMode('meta_mind')}
-                  className="w-full py-3.5 px-4 bg-[#0b0e17] hover:bg-[#121826] border border-[#d9a441]/70 text-[#d9a441] rounded flex items-center justify-center gap-2 text-xs font-mono tracking-wider transition-all shadow-md group"
-                >
-                  <Cpu className="w-4 h-4 text-[#d9a441] group-hover:rotate-12 transition-transform" />
-                  <span>MODALIDAD META-IA FRACTAL · KERNEL DELTA (SIN LLM)</span>
-                </button>
-              </div>
+            <div className="w-8 h-8 rounded-lg bg-[#141a30] border border-[#4fc3f7]/40 flex items-center justify-center text-[#4fc3f7] font-serif font-bold text-base shadow-sm">
+              Δ
             </div>
-          </motion.div>
-        )}
+            <div>
+              <span className="text-sm sm:text-base font-serif font-bold tracking-tight text-[#e6e8f2] whitespace-nowrap block">
+                Cristal Δ <span className="text-[#8890ad] font-sans font-normal text-xs sm:text-sm">· El Refugio</span>
+              </span>
+              <span className="text-[10px] text-[#8890ad] font-mono flex items-center gap-1">
+                Nodo <strong className="text-[#4fc3f7]">{nodoId}</strong>
+                <span className="text-[#5d6580]">|</span>
+                <span className="text-[#3fb97a] flex items-center gap-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#3fb97a]" />
+                  {isSupabaseActive() ? 'Supabase' : 'Local'}
+                </span>
+              </span>
+            </div>
+          </div>
 
-        {gameState === 'loading' && (
-          <motion.div
-            key="loading"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="flex flex-col items-center justify-center flex-1"
-          >
-            <Loader2 className="w-12 h-12 text-[#00FFCC] animate-spin mb-4" />
-            <p className="text-[#00FFCC] text-xs tracking-[0.4em] uppercase animate-pulse">Extrayendo Esencia del Universo...</p>
-          </motion.div>
-        )}
-
-        {gameState === 'playing' && engine && (
-          <motion.div
-            key="playing"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="flex flex-col h-full max-w-4xl mx-auto w-full relative overflow-hidden"
-          >
-            {/* Header */}
-            <header className="flex-none flex justify-between items-center p-6 border-b border-[#111] bg-[#050505]/80 backdrop-blur-md z-10">
-              <div className="flex items-center gap-4">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-[0.3em] text-[#00FFCC] opacity-60">{t.map}</span>
-                  <span className="text-sm font-bold tracking-widest">
-                    {engine.getState().worldMap.locations.find(l => l.id === engine.getState().worldMap.currentLocationId)?.name}
+          {/* Selector de Herramienta para pantallas medianas/grandes */}
+          <nav className="hidden lg:flex items-center gap-1 bg-[#0e1324] p-1 border border-[#222a45] rounded-xl text-xs font-mono">
+            {navTabs.slice(0, 5).map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveView(tab.id)}
+                className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                  activeView === tab.id
+                    ? 'bg-[#4fc3f7]/20 text-[#4fc3f7] font-bold border border-[#4fc3f7]/40 shadow-sm'
+                    : 'text-[#8890ad] hover:text-[#e6e8f2]'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span className="text-[9px] px-1 py-0.2 rounded bg-[#141a30] border border-[#222a45] text-[#8890ad]">
+                    {tab.badge}
                   </span>
-                </div>
-                <div className="flex gap-1 ml-4">
-                  {(['es', 'en', 'de', 'fr'] as Language[]).map(lang => (
-                    <button
-                      key={lang}
-                      onClick={() => setLanguage(lang)}
-                      className={`text-[9px] uppercase font-bold px-1.5 py-0.5 border ${language === lang ? 'border-[#00FFCC] text-[#00FFCC]' : 'border-[#222] text-[#444]'} transition-colors`}
-                    >
-                      {lang}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              
-              {/* Coherence Bar (Tension) */}
-              <div className="hidden md:flex flex-col items-center gap-1 flex-1 max-w-[200px] mx-8">
-                <span className="text-[10px] uppercase tracking-[0.3em] text-[#555]">Armonía</span>
-                <div className="w-full h-1 bg-[#111] rounded-full overflow-hidden">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: `${engine.getCoherence() * 100}%` }}
-                    className="h-full bg-[#00FFCC]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setAppMode('meta_mind')}
-                  className="px-2.5 py-1 text-[10px] font-mono border border-[#d9a441]/60 text-[#d9a441] hover:bg-[#d9a441]/10 rounded flex items-center gap-1.5 transition-colors"
-                  title="Abrir Meta-IA Fractal (Kernel Delta)"
-                >
-                  <Cpu className="w-3 h-3 text-[#d9a441]" />
-                  <span className="hidden sm:inline">Meta-IA Fractal</span>
-                </button>
-                <div className="flex flex-col items-end gap-1">
-                  <span className="text-[10px] uppercase tracking-[0.3em] text-[#00FFCC] opacity-60">Sino</span>
-                  <span className="text-sm font-bold tracking-widest">{engine.getState().arcano}</span>
-                </div>
-              </div>
-            </header>
-
-            {/* Active World Events HUD */}
-            <div className="absolute top-24 left-6 flex flex-col gap-3 z-30 pointer-events-none max-w-[200px]">
-              {engine.getState().activeEvents.map((event) => (
-                <motion.div
-                  key={event.id}
-                  initial={{ x: -100, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  exit={{ x: -100, opacity: 0 }}
-                  className={`p-3 border rounded-lg bg-black/80 backdrop-blur-sm pointer-events-auto border-l-4 ${
-                    event.level === 'critical' ? 'border-red-600 shadow-[0_0_15px_rgba(220,38,38,0.3)]' :
-                    event.level === 'high' ? 'border-orange-500' :
-                    event.level === 'medium' ? 'border-yellow-400' :
-                    'border-[#00FFCC]'
-                  }`}
-                >
-                  <div className="flex justify-between items-start mb-1">
-                    <span className={`text-[8px] uppercase font-bold px-1 rounded ${
-                      event.level === 'critical' ? 'bg-red-600 text-white' : 'bg-[#111] text-[#00FFCC]'
-                    }`}>
-                      {event.type}
-                    </span>
-                    <span className="text-[8px] text-[#555] font-mono">T-{event.duration}</span>
-                  </div>
-                  <h4 className="text-[10px] font-bold text-white uppercase tracking-wider mb-0.5 line-clamp-1">{event.title}</h4>
-                  <p className="text-[9px] text-[#888] leading-tight line-clamp-2">{event.description}</p>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* Manual Scroll Buttons */}
-            <div className="absolute right-4 top-1/2 -translate-y-1/2 flex flex-col gap-2 z-30 pointer-events-none">
-              <button 
-                onClick={scrollUp}
-                className="p-2 bg-black/50 border border-[#222] text-[#00FFCC] rounded-full hover:bg-black/80 hover:border-[#00FFCC] transition-all pointer-events-auto"
-                title="Subir"
-              >
-                <ChevronUp className="w-5 h-5" />
+                )}
               </button>
-              <button 
-                onClick={scrollDown}
-                className="p-2 bg-black/50 border border-[#222] text-[#00FFCC] rounded-full hover:bg-black/80 hover:border-[#00FFCC] transition-all pointer-events-auto"
-                title="Bajar"
+            ))}
+            <div className="flex items-center gap-1 border-l border-[#222a45] pl-1">
+              <button
+                onClick={() => setActiveView('coherence')}
+                title="Piedra Filosofal: Algoritmo por Coherencia"
+                className={`p-1.5 rounded-lg transition-colors ${
+                  activeView === 'coherence'
+                    ? 'bg-[#00e5ff]/20 text-[#00e5ff] border border-[#00e5ff]/40'
+                    : 'text-[#8890ad] hover:text-[#e6e8f2]'
+                }`}
               >
-                <ChevronDown className="w-5 h-5" />
+                <Cpu size={14} />
+              </button>
+              <button
+                onClick={() => setActiveView('manual')}
+                title="Manual Canónico & Tokens Δ"
+                className={`p-1.5 rounded-lg transition-colors ${
+                  activeView === 'manual'
+                    ? 'bg-[#00e5ff]/20 text-[#00e5ff] border border-[#00e5ff]/40'
+                    : 'text-[#8890ad] hover:text-[#e6e8f2]'
+                }`}
+              >
+                <BookOpen size={14} />
               </button>
             </div>
+          </nav>
 
-            {/* Chat Area */}
-            <div 
-              className="flex-1 overflow-y-auto p-6 space-y-12 custom-scrollbar pb-40 scroll-smooth touch-pan-y" 
-              ref={scrollRef}
-              onScroll={handleScroll}
+          {/* Acciones Rápidas del Encabezado */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={toggleAmbientSound}
+              title={isAudioActive ? 'Silenciar armónico (108 Hz)' : 'Activar armónico de calma (108 Hz)'}
+              className={`min-h-[44px] min-w-[44px] sm:min-h-auto sm:min-w-auto p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center justify-center ${
+                isAudioActive
+                  ? 'bg-[#4fc3f7]/20 border-[#4fc3f7]/40 text-[#4fc3f7]'
+                  : 'bg-[#0e1324] border-[#222a45] text-[#8890ad] hover:text-[#e6e8f2]'
+              }`}
+              aria-label="Frecuencia armónica de calma"
             >
-              {messages.map((msg, i) => (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 0, y: 30 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.8, ease: "easeOut" }}
-                  className={`flex ${msg.role === 'assistant' ? 'justify-start' : 'justify-end'}`}
-                >
-                  <div className={`max-w-[85%] ${msg.role === 'assistant' ? 'text-left' : 'text-right'}`}>
-                    {msg.role === 'assistant' ? (
-                      <div className="space-y-6">
-                        {msg.structured ? (
-                          msg.structured.map((block, bi) => (
-                            <div key={bi} className="space-y-2">
-                              {block.type === 'dialogue' && block.characterName && (
-                                <span className="text-[10px] uppercase tracking-[0.5em] text-[#00FFCC] font-black block mb-1 opacity-80">
-                                  {block.characterName}
-                                </span>
-                              )}
-                              <p className={`text-xl md:text-2xl leading-relaxed ${
-                                block.type === 'narration' 
-                                  ? 'font-serif text-[#aaa] italic font-medium' 
-                                  : `${
-                                      block.expression === 'mystical' ? 'font-mystical text-purple-200 tracking-widest drop-shadow-[0_0_10px_rgba(168,85,247,0.5)]' :
-                                      block.expression === 'shadowy' ? 'font-shadowy text-gray-400 tracking-tight opacity-90' :
-                                      block.expression === 'angry' ? 'font-angry text-red-600 tracking-tighter uppercase text-3xl md:text-4xl drop-shadow-[0_0_12px_rgba(220,38,38,0.4)]' :
-                                      block.expression === 'ecstatic' ? 'font-dialogue text-yellow-200 font-extrabold drop-shadow-[0_0_15px_rgba(253,224,71,0.6)]' :
-                                      block.expression === 'melancholic' ? 'font-melancholic text-blue-200/80 italic tracking-wide' :
-                                      block.expression === 'calm' ? 'font-dialogue text-teal-50 font-medium opacity-95' :
-                                      'font-dialogue text-white font-medium'
-                                    }`
-                              }`}>
-                                {block.content}
-                              </p>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="text-xl md:text-2xl font-light leading-relaxed text-white font-serif italic">
-                            {msg.content}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="inline-block bg-[#111] border border-[#222] px-6 py-3 rounded-2xl">
-                        <p className="text-sm uppercase tracking-widest text-[#00FFCC] font-mono">
-                          {msg.content}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </motion.div>
-              ))}
-              {isGenerating && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="flex justify-start"
-                >
-                  <div className="flex items-center gap-3 text-[#00FFCC] animate-pulse">
-                    <Sparkles className="w-4 h-4" />
-                    <span className="text-[10px] uppercase tracking-[0.3em]">{t.sync}</span>
-                  </div>
-                </motion.div>
+              {isAudioActive ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+
+            <button
+              onClick={() => setIsRitualModalOpen(true)}
+              className="min-h-[44px] px-3.5 sm:px-4 py-2 bg-[#4fc3f7] hover:bg-[#68d1ff] text-[#070a14] rounded-xl font-mono text-xs font-bold transition-all shadow-md flex items-center gap-1.5 shrink-0"
+            >
+              <PlusCircle size={15} /> <span className="hidden sm:inline">Iniciar</span> El Ritual
+            </button>
+          </div>
+        </div>
+
+        {/* Barra de pestañas horizontal desplazable para móviles y tablets */}
+        <div className="lg:hidden flex items-center gap-1.5 px-3 py-2 overflow-x-auto border-t border-[#1c243f]/70 bg-[#070a14]/90 no-scrollbar">
+          {navTabs.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveView(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono whitespace-nowrap flex items-center gap-1.5 transition-colors shrink-0 ${
+                activeView === tab.id
+                  ? 'bg-[#4fc3f7]/20 text-[#4fc3f7] font-bold border border-[#4fc3f7]/40'
+                  : 'bg-[#0e1324] text-[#8890ad] border border-[#222a45]'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.badge && (
+                <span className="text-[9px] px-1 py-0.2 rounded bg-[#141a30] text-[#8890ad]">
+                  {tab.badge}
+                </span>
               )}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {/* Contenido Principal de la Herramienta Unificada */}
+      <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 space-y-6">
+        {/* Barra de Estado y Contexto de la Herramienta */}
+        <div className="bg-[#0e1324]/80 border border-[#222a45] rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-lg">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-[#4fc3f7]/15 text-[#4fc3f7] border border-[#4fc3f7]/30">
+                Herramienta Integral Δ
+              </span>
+              <span className="text-xs text-[#8890ad] font-mono">
+                13 Dimensiones · Token4 (D,I,F,M) · Isomorfismo de Fuego
+              </span>
             </div>
+            <p className="text-xs text-[#b8bed4] font-serif leading-relaxed">
+              "No todos los objetos tienen la misma firma: la descripción genera la firma única. Cada ítem de la bóveda posee su propia trayectoria determinística."
+            </p>
+          </div>
 
-            <AnimatePresence>
-              {showScrollButton && (
-                <motion.button
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 20 }}
-                  onClick={scrollToBottom}
-                  className="fixed bottom-32 left-1/2 -translate-x-1/2 px-6 py-3 rounded-full bg-[#00FFCC] text-black shadow-[0_0_20px_rgba(0,255,204,0.4)] z-30 hover:scale-105 transition-transform flex items-center gap-2 font-bold text-[10px] uppercase tracking-widest"
+          {/* Indicador de ítem en foco */}
+          <div className="flex items-center gap-2 font-mono text-xs bg-[#070a14] p-2 sm:p-2.5 rounded-xl border border-[#1c243f] self-stretch md:self-auto shrink-0 justify-between md:justify-start">
+            <span className="text-[#8890ad]">En Foco:</span>
+            <span className="text-[#4fc3f7] font-bold truncate max-w-[200px]">
+              {activeUserDeposit ? activeUserDeposit.surplusTitle : 'Tratado de Astronomía'}
+            </span>
+            <button
+              onClick={() => setActiveView('vault')}
+              className="text-[10px] text-[#3fb97a] hover:underline ml-2"
+            >
+              Cambiar ítem →
+            </button>
+          </div>
+        </div>
+
+        {/* ============================================================== */}
+        {/* VISTA 1: MESA DE TRABAJO & OPUESTOS (CENTRO DE SÍNTESIS)         */}
+        {/* ============================================================== */}
+        {activeView === 'workbench' && (
+          <div className="space-y-6">
+            <OppositesBarterAnalyzer
+              vault={vaultDeposits}
+              currentDeposit={activeUserDeposit}
+              onSelectForToroidPair={handleSelectForToroidPair}
+              onInitiateBarterWithDeposit={handleInitiateBarterFromOpposites}
+            />
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* VISTA 2: EL RITUAL DEL PLIEGUE ∇ (ENTREVISTA INTROSPECTIVA)     */}
+        {/* ============================================================== */}
+        {activeView === 'ritual' && (
+          <div className="space-y-6">
+            <div className="bg-[#0e1324] border border-[#222a45] rounded-3xl p-6 sm:p-8 space-y-6 shadow-xl">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[#1c243f] pb-4">
+                <div>
+                  <span className="text-xs font-mono text-[#4fc3f7] uppercase tracking-wider block">
+                    MÓDULO 1 & 2 · El Pliegue ∇ & Parser de Firmas
+                  </span>
+                  <h3 className="text-xl sm:text-3xl font-serif font-bold text-[#e6e8f2] mt-1">
+                    La Entrevista Estructural
+                  </h3>
+                </div>
+                <p className="text-xs text-[#8890ad] font-mono sm:max-w-md">
+                  No formularios aburridos: tres preguntas que invitan a la introspección antes de depositar un excedente.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Paso 1: Origen Ω */}
+                <div className="p-5 bg-[#070a14] border border-[#222a45] rounded-2xl space-y-3 relative overflow-hidden">
+                  <div className="w-8 h-8 rounded-lg bg-[#b08ad8]/20 text-[#b08ad8] border border-[#b08ad8]/40 flex items-center justify-center font-mono font-bold text-sm">
+                    Ω
+                  </div>
+                  <h4 className="text-base font-serif font-bold text-[#e6e8f2]">
+                    1. El Origen (Ω)
+                  </h4>
+                  <p className="text-xs sm:text-sm text-[#8890ad] italic font-serif leading-relaxed">
+                    "¿Por qué estás soltando esto? ¿Qué vacío estás llenando al desprenderte de ello?"
+                  </p>
+                  <div className="pt-2 text-[11px] font-mono text-[#b08ad8]">
+                    Configura el polo receptivo y la apertura de espacio.
+                  </div>
+                </div>
+
+                {/* Paso 2: Huella M */}
+                <div className="p-5 bg-[#070a14] border border-[#222a45] rounded-2xl space-y-3 relative overflow-hidden">
+                  <div className="w-8 h-8 rounded-lg bg-[#a8662a]/20 text-[#a8662a] border border-[#a8662a]/40 flex items-center justify-center font-mono font-bold text-sm">
+                    M
+                  </div>
+                  <h4 className="text-base font-serif font-bold text-[#e6e8f2]">
+                    2. La Huella (M)
+                  </h4>
+                  <p className="text-xs sm:text-sm text-[#8890ad] italic font-serif leading-relaxed">
+                    "¿Cómo te sirvió? ¿Qué tensión (T) resolvió en tu vida?"
+                  </p>
+                  <div className="pt-2 text-[11px] font-mono text-[#a8662a]">
+                    Codifica la memoria transmutada y la tensión latente T.
+                  </div>
+                </div>
+
+                {/* Paso 3: Fuego E */}
+                <div className="p-5 bg-[#070a14] border border-[#222a45] rounded-2xl space-y-3 relative overflow-hidden">
+                  <div className="w-8 h-8 rounded-lg bg-[#3fb97a]/20 text-[#3fb97a] border border-[#3fb97a]/40 flex items-center justify-center font-mono font-bold text-sm">
+                    E
+                  </div>
+                  <h4 className="text-base font-serif font-bold text-[#e6e8f2]">
+                    3. El Fuego (E)
+                  </h4>
+                  <p className="text-xs sm:text-sm text-[#8890ad] italic font-serif leading-relaxed">
+                    "¿Cuál es tu pasión actual? ¿Hacia dónde fluye tu energía ahora que ya no necesitas esto?"
+                  </p>
+                  <div className="pt-2 text-[11px] font-mono text-[#3fb97a]">
+                    Genera el vector emisor que buscará resonancia en el toroide.
+                  </div>
+                </div>
+              </div>
+
+              {/* Tarjeta de invitación al Ritual */}
+              <div className="p-6 bg-[#0a0e1c] border border-[#222a45] rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h4 className="text-base font-serif font-bold text-[#e6e8f2] flex items-center gap-2">
+                    <Sparkles size={16} className="text-[#4fc3f7]" /> ¿Listo para depositar tu excedente?
+                  </h4>
+                  <p className="text-xs text-[#8890ad] max-w-xl">
+                    Deposita un objeto, un texto, una foto o una canción. El sistema generará su firma única en Lenguaje Δ y hallará su resonancia isomórfica.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setIsRitualModalOpen(true)}
+                  className="min-h-[46px] px-6 py-2.5 bg-[#4fc3f7] hover:bg-[#68d1ff] text-[#070a14] rounded-xl font-mono text-xs font-bold transition-all shadow-md shrink-0 self-stretch sm:self-auto flex items-center justify-center gap-2"
                 >
-                  <ChevronDown className="w-4 h-4" />
-                  {t.backToBottom}
-                </motion.button>
-              )}
-            </AnimatePresence>
-
-            <MusicPlayer />
-
-            {/* Input Area */}
-            <div className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-[#050505] via-[#050505] to-transparent">
-              <div className="max-w-4xl mx-auto relative">
-                <form onSubmit={handleAction} className="relative">
-                  <input
-                    type="text"
-                    value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    disabled={isGenerating}
-                    placeholder={t.inputPlaceholder}
-                    className="w-full bg-[#0a0a0a] border border-[#222] p-5 pr-16 rounded-xl focus:border-[#00FFCC] outline-none transition-all text-lg placeholder:text-[#444]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isGenerating || !inputValue.trim()}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 p-2 text-[#00FFCC] disabled:text-[#333] transition-colors"
-                  >
-                    <Send className="w-6 h-6" />
-                  </button>
-                </form>
+                  <PlusCircle size={16} /> Abrir El Ritual
+                </button>
               </div>
             </div>
+          </div>
+        )}
 
-            {/* Floating Controls */}
-            <div className="fixed bottom-24 right-6 flex flex-col gap-4 z-20">
-              <button 
-                onClick={() => setShowMusic(!showMusic)}
-                className={`p-3 rounded-full border border-[#333] bg-[#050505] transition-colors ${showMusic ? 'border-[#00FFCC] text-[#00FFCC]' : 'hover:border-[#00FFCC] text-[#888]'}`}
-                title={t.tune}
-              >
-                <Music className="w-5 h-5" />
-              </button>
-              <button 
-                onClick={saveGame}
-                className="p-3 rounded-full border border-[#333] bg-[#050505] hover:border-[#00FFCC] transition-colors"
-                title={t.save}
-              >
-                <Save className="w-5 h-5 text-[#888]" />
-              </button>
-              <button 
-                onClick={() => { setShowInventory(true); setActiveTab('help'); }}
-                className="p-3 rounded-full border border-[#333] bg-[#050505] hover:border-[#00FFCC] transition-colors"
-                title={t.help}
-              >
-                <HelpCircle className="w-5 h-5 text-[#888]" />
-              </button>
-              <button 
-                onClick={() => { setShowInventory(true); setActiveTab('history'); }}
-                className="p-3 rounded-full border border-[#333] bg-[#050505] hover:border-[#00FFCC] transition-colors"
-                title={t.history}
-              >
-                <History className="w-5 h-5 text-[#888]" />
-              </button>
-              <button 
-                onClick={() => { setShowInventory(true); setActiveTab('map'); }}
-                className="p-3 rounded-full border border-[#333] bg-[#050505] hover:border-[#00FFCC] transition-colors"
-                title={t.map}
-              >
-                <MapIcon className="w-5 h-5 text-[#888]" />
-              </button>
-              <button 
-                onClick={() => { setShowInventory(true); setActiveTab('inventory'); }}
-                className="p-3 rounded-full border border-[#333] bg-[#050505] hover:border-[#00FFCC] transition-colors"
-                title={t.inventory}
-              >
-                <Package className="w-5 h-5 text-[#888]" />
-              </button>
-              <button 
-                onClick={resetGame}
-                className="p-3 rounded-full border border-[#333] bg-[#050505] hover:border-[#00FFCC] transition-colors"
-                title={t.reset}
-              >
-                <RotateCcw className="w-5 h-5 text-[#888]" />
-              </button>
-            </div>
-
-            {/* Modal Panel */}
-            <AnimatePresence>
-              {showInventory && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-6"
-                  onClick={() => setShowInventory(false)}
-                >
-                  <motion.div
-                    initial={{ scale: 0.9, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.9, opacity: 0 }}
-                    className="bg-[#0a0a0a] border border-[#222] w-full max-w-2xl max-h-[80vh] overflow-y-auto p-8 custom-scrollbar"
-                    onClick={e => e.stopPropagation()}
-                  >
-                    <div className="flex gap-8 mb-12 border-b border-[#222] pb-4 overflow-x-auto no-scrollbar">
-                      {['history', 'map', 'inventory', 'quests', 'help'].map((tab) => (
-                        <button
-                          key={tab}
-                          onClick={() => setActiveTab(tab as any)}
-                          className={`text-[10px] uppercase tracking-[0.3em] transition-colors whitespace-nowrap ${activeTab === tab ? 'text-[#00FFCC]' : 'text-[#555]'}`}
-                        >
-                          {tab === 'history' ? t.history : tab === 'map' ? t.map : tab === 'inventory' ? t.inventory : tab === 'quests' ? t.quests : t.help}
-                        </button>
-                      ))}
+        {/* ============================================================== */}
+        {/* VISTA 3: RESONANCIA ISOMÓRFICA & TRUEQUE                        */}
+        {/* ============================================================== */}
+        {activeView === 'trueque' && (
+          <div className="space-y-6">
+            {activeUserDeposit && activeParsedResult && activeMatchResult ? (
+              <TruequeIsomorficoView
+                userDeposit={activeUserDeposit}
+                userParsedResult={activeParsedResult}
+                matchResult={activeMatchResult}
+                onNewRitual={() => setIsRitualModalOpen(true)}
+                onGoToVault={() => setActiveView('vault')}
+              />
+            ) : (
+              <div className="bg-[#0e1324] border border-[#222a45] rounded-3xl p-6 sm:p-8 space-y-6 shadow-xl">
+                <div className="flex flex-col md:flex-row gap-6 items-start">
+                  <div className="flex-1 space-y-4">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#141a30] border border-[#4fc3f7]/30 rounded-full text-xs font-mono text-[#4fc3f7]">
+                      <Sparkles size={13} /> Ejemplo vivo de Isomorfía
                     </div>
 
-                    {activeTab === 'help' && (
-                      <div className="space-y-8">
-                        <div className="space-y-6">
-                          <h3 className="text-[10px] uppercase tracking-widest text-[#00FFCC]">Guía de Realidad</h3>
-                          <div className="space-y-4 text-xs text-[#888] leading-relaxed">
-                            <p>Estás en un sandbox narrativo donde tu imaginación es el único límite. El mundo reacciona a tu estado interno y tus acciones.</p>
-                            
-                            <div className="p-4 border border-[#222] rounded-lg space-y-2">
-                              <h4 className="text-white font-bold uppercase tracking-widest text-[10px]">Comandos y Posibilidades</h4>
-                              <ul className="list-disc pl-4 space-y-1">
-                                <li><span className="text-[#00FFCC]">Explorar:</span> Describe hacia dónde quieres ir o qué quieres investigar.</li>
-                                <li><span className="text-[#00FFCC]">Interactuar:</span> Habla con los personajes, animales o entidades que encuentres. Sus diálogos afectan el curso de la historia.</li>
-                                <li><span className="text-[#00FFCC]">Integrar:</span> Usa tus reliquias o palabras para equilibrar situaciones de tensión (Puzzles Metafóricos).</li>
-                                <li><span className="text-[#00FFCC]">Acciones Libres:</span> Puedes intentar cualquier acción coherente con el universo semilla.</li>
-                              </ul>
-                            </div>
+                    <h4 className="text-xl sm:text-2xl font-serif font-bold text-[#e6e8f2]">
+                      No se intercambian objetos de la misma categoría. Se intercambian estructuras.
+                    </h4>
 
-                            <div className="p-4 border border-[#222] rounded-lg space-y-2">
-                              <h4 className="text-white font-bold uppercase tracking-widest text-[10px]">El Mapa de Tensiones</h4>
-                              <p>El mundo tiene 7 lugares principales que simbolizan las dimensiones de tu personalidad. A su alrededor orbitan lugares secundarios que aparecen según tu exploración.</p>
-                            </div>
+                    <p className="text-xs sm:text-sm text-[#8890ad] font-serif leading-relaxed italic">
+                      "Si tu pasión es la jardinería (E&#123;F&#125;), el sistema no te dará una pala. Te dará un libro sobre astronomía (de alguien cuya pasión es mirar las estrellas E&#123;F&#125;), porque entender el cosmos es isomórfico a entender la tierra."
+                    </p>
 
-                            <div className="p-4 border border-[#222] rounded-lg space-y-2">
-                              <h4 className="text-white font-bold uppercase tracking-widest text-[10px]">Las Sombras</h4>
-                              <p>Ten cuidado: algunos elementos del mundo son manifestaciones de tus propias sombras. Enfrentarlas o integrarlas cambiará quién eres y cómo el mundo se expresa ante ti.</p>
-                            </div>
-                          </div>
-                        </div>
+                    <div className="p-4 bg-[#070a14] border border-[#1c243f] rounded-xl space-y-2 text-xs font-mono">
+                      <div className="text-[#3fb97a] flex items-center justify-between">
+                        <span>Tu Fuego: Jardinería & Tierra</span>
+                        <strong className="text-[#4fc3f7]">Ξ &#123; E &#123; F &#125; &#125;</strong>
                       </div>
-                    )}
-
-                    {activeTab === 'history' && (
-                      <div className="space-y-8">
-                        <div className="flex justify-between items-center mb-6">
-                           <h3 className="text-[10px] uppercase tracking-widest text-[#00FFCC]">{t.historyTitle}</h3>
-                           <button 
-                             onClick={downloadAsPDF}
-                             className="flex items-center gap-2 px-3 py-1.5 border border-[#00FFCC]/40 text-[9px] uppercase tracking-wider text-[#00FFCC] hover:bg-[#00FFCC11] transition-colors rounded"
-                           >
-                             <Download className="w-3 h-3" /> {t.downloadPDF}
-                           </button>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="p-4 border border-[#222] rounded-lg">
-                            <span className="text-[10px] uppercase tracking-widest text-[#555] block mb-1">Coherencia</span>
-                            <span className="text-xl font-light text-white">{(engine.getCoherence() * 100).toFixed(1)}%</span>
-                          </div>
-                          <div className="p-4 border border-[#222] rounded-lg">
-                            <span className="text-[10px] uppercase tracking-widest text-[#555] block mb-1">Personalidad</span>
-                            <span className="text-sm font-light text-white">{engine.getPersonality()}</span>
-                          </div>
-                        </div>
-                        <div className="space-y-6">
-                          {messages.map((msg, i) => (
-                            <div key={i} className={`space-y-1 p-3 border-l-2 ${msg.role === 'assistant' ? 'border-[#333]' : 'border-[#00FFCC]'}`}>
-                              <span className="text-[8px] uppercase font-bold tracking-[0.3em] opacity-40">
-                                {msg.role === 'assistant' ? 'ENGINE' : playerName.toUpperCase()}
-                              </span>
-                              <p className={`text-xs leading-relaxed ${msg.role === 'assistant' ? 'text-[#888]' : 'text-[#E0E0E0]'}`}>
-                                {msg.content}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
+                      <div className="text-[#8890ad] flex items-center justify-between border-t border-[#141a30] pt-2">
+                        <span>Excedente Recibido: Astronomía & Estrellas</span>
+                        <strong className="text-[#e0568f]">Ξ &#123; E &#123; F &#125; &#125;</strong>
                       </div>
-                    )}
+                    </div>
 
-                    {activeTab === 'quests' && (
-                      <div className="space-y-8">
-                        <div className="space-y-6">
-                          <h3 className="text-[10px] uppercase tracking-widest text-[#555]">{t.activeQuests}</h3>
-                          {engine.getState().quests.filter(q => q.status === 'active').length === 0 ? (
-                            <p className="text-xs text-[#444] italic">{t.noQuests}</p>
-                          ) : (
-                            engine.getState().quests.filter(q => q.status === 'active').map(quest => (
-                              <div key={quest.id} className="p-4 border border-[#222] rounded-lg flex gap-4 items-start bg-[#0a0a0a]">
-                                <ScrollText className="w-4 h-4 text-[#00FFCC] mt-1" />
-                                <div>
-                                  <h4 className="text-white font-bold tracking-widest text-sm mb-1">{quest.title}</h4>
-                                  <p className="text-xs text-[#888] leading-relaxed mb-2">{quest.description}</p>
-                                  {quest.giverName && (
-                                    <span className="text-[9px] uppercase tracking-widest text-[#555]">{t.assignedBy}: {quest.giverName}</span>
-                                  )}
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                      <button
+                        onClick={handleLoadDemoTrade}
+                        className="min-h-[44px] px-5 py-2.5 bg-[#4fc3f7] hover:bg-[#68d1ff] text-[#070a14] rounded-xl font-mono text-xs font-bold transition-all shadow-md flex items-center gap-2"
+                      >
+                        <Eye size={15} /> Probar Simulación Isomórfica
+                      </button>
+                      <button
+                        onClick={() => setIsRitualModalOpen(true)}
+                        className="min-h-[44px] px-4 py-2.5 bg-[#141a30] hover:bg-[#1e2748] border border-[#2d375a] text-[#e6e8f2] rounded-xl font-mono text-xs transition-colors flex items-center gap-1.5"
+                      >
+                        Hacer Mi Propio Depósito
+                      </button>
+                    </div>
+                  </div>
 
-                        {engine.getState().quests.filter(q => q.status === 'completed').length > 0 && (
-                          <div className="space-y-6">
-                            <h3 className="text-[10px] uppercase tracking-widest text-[#555]">{t.completedQuests}</h3>
-                            {engine.getState().quests.filter(q => q.status === 'completed').map(quest => (
-                              <div key={quest.id} className="p-4 border border-[#222] rounded-lg flex gap-4 items-start opacity-50 grayscale">
-                                <ScrollText className="w-4 h-4 text-[#555] mt-1" />
-                                <div>
-                                  <h4 className="text-[#888] font-bold tracking-widest text-sm mb-1 line-through">{quest.title}</h4>
-                                  <p className="text-xs text-[#555] leading-relaxed">{quest.description}</p>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {activeTab === 'map' && (
-                      <div className="space-y-8">
-                        <div className="space-y-6">
-                          <h3 className="text-[10px] uppercase tracking-widest text-[#555]">Lugares Conocidos</h3>
-                          {engine.getState().worldMap.locations.map(loc => (
-                            <div key={loc.id} className="p-4 border border-[#222] rounded-lg flex gap-4 items-start group">
-                              <MapPin className="w-4 h-4 text-[#00FFCC] mt-1" />
-                              <div className="flex-1">
-                                <h4 className="text-white font-bold tracking-widest text-sm mb-1">{loc.name}</h4>
-                                <p className="text-xs text-[#888] leading-relaxed mb-4">{loc.description}</p>
-                                {engine.getState().worldMap.currentLocationId !== loc.id && (
-                                  <button
-                                    onClick={() => {
-                                      setInputValue(`Viajo hacia ${loc.name}`);
-                                      setShowInventory(false);
-                                    }}
-                                    className="text-[10px] uppercase tracking-widest text-[#00FFCC] border border-[#00FFCC]/30 px-3 py-1 hover:bg-[#00FFCC11] transition-colors"
-                                  >
-                                    Viajar aquí
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="space-y-6">
-                          <h3 className="text-[10px] uppercase tracking-widest text-[#555]">Entidades (Arcanos)</h3>
-                          {engine.getState().npcs.map(npc => (
-                            <div key={npc.id} className="p-4 border border-[#222] rounded-lg flex gap-4 items-start">
-                              <User className="w-4 h-4 text-[#00FFCC] mt-1" />
-                              <div>
-                                <h4 className="text-white font-bold tracking-widest text-sm mb-1">{npc.name} <span className="text-[#00FFCC] opacity-50 ml-2">[{npc.arcano}]</span></h4>
-                                <p className="text-xs text-[#888] leading-relaxed">{npc.description}</p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {activeTab === 'inventory' && (
-                      <div className="space-y-6">
-                        {engine.getState().inventory.length === 0 ? (
-                          <p className="text-xs text-[#555] italic">No has recolectado reliquias aún...</p>
-                        ) : (
-                          engine.getState().inventory.map(item => (
-                            <div key={item.id} className="p-4 border border-[#222] rounded-lg flex gap-4 items-start">
-                              <Package className="w-4 h-4 text-[#00FFCC] mt-1" />
-                              <div className="flex-1">
-                                <h4 className="text-white font-bold tracking-widest text-sm mb-1">{item.name}</h4>
-                                <p className="text-xs text-[#888] leading-relaxed mb-4">{item.description}</p>
-                                <button
-                                  onClick={() => {
-                                    setInputValue(`Uso ${item.name} para... `);
-                                    setShowInventory(false);
-                                  }}
-                                  className="text-[10px] uppercase tracking-widest text-[#00FFCC] border border-[#00FFCC]/30 px-3 py-1 hover:bg-[#00FFCC11] transition-colors"
-                                >
-                                  Usar Reliquia
-                                </button>
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </motion.div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
+                  <div className="w-full md:w-80 shrink-0">
+                    <ToroidCanvas
+                      signatureA={demoTradeData.demoParsed.fullDeltaSpec}
+                      signatureB={demoTradeData.demoMatch.matchedDeposit.fullDeltaSpec}
+                      activeView="both"
+                      centerMessage="Tu Fuego ha resonado con otra Trayectoria."
+                      height={260}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         )}
-      </AnimatePresence>
 
-      <style>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 4px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: #333;
-          border-radius: 10px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: #00FFCC;
-        }
-      `}</style>
+        {/* ============================================================== */}
+        {/* VISTA 4: BÓVEDA COMUNITARIA DE EXCEDENTES                      */}
+        {/* ============================================================== */}
+        {activeView === 'vault' && (
+          <div className="space-y-6">
+            <RefugioVaultView
+              onSelectDepositForToroid={handleSelectDepositForToroid}
+              onStartRitual={() => setIsRitualModalOpen(true)}
+              onAnalyzeOpposites={handleLoadDepositInWorkbench}
+            />
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* VISTA 5: EL TOROIDE 3D & LABORATORIO TOPOLÓGICO                */}
+        {/* ============================================================== */}
+        {activeView === 'toroid' && (
+          <div className="space-y-6">
+            <div className="bg-[#0e1324] border border-[#222a45] rounded-3xl p-6 sm:p-8 space-y-4 shadow-xl">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[#1c243f] pb-4">
+                <div>
+                  <span className="text-xs font-mono text-[#4fc3f7] uppercase tracking-wider block">
+                    Topología Δ · Visualizador Tridimensional
+                  </span>
+                  <h3 className="text-xl sm:text-3xl font-serif font-bold text-[#e6e8f2] mt-1">
+                    El Campo Toroidal y sus Nodos
+                  </h3>
+                </div>
+                <p className="text-xs text-[#8890ad] font-mono sm:max-w-md">
+                  Desdoblamiento en tiempo real, respiración helicoidal φe/φc y cancelación en el centro metaestable.
+                </p>
+              </div>
+
+              <ToroidPlaygroundView
+                initialSpecA={toroidSpecA}
+                initialSpecB={toroidSpecB}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* VISTA 6: PIEDRA FILOSOFAL (ALGORITMO POR COHERENCIA)            */}
+        {/* ============================================================== */}
+        {activeView === 'coherence' && (
+          <div className="space-y-6">
+            <CoherenceGeneratorView
+              vault={vaultDeposits}
+              onSendToToroid={handleSendCoherenceToToroid}
+              onInitiateBarterWithDeposit={handleInitiateBarterFromOpposites}
+            />
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* VISTA 7: MANUAL CANÓNICO & TOKENS CONTEXTUALES Δ                */}
+        {/* ============================================================== */}
+        {activeView === 'manual' && (
+          <div className="space-y-6">
+            <div className="bg-[#0e1324] border border-[#222a45] rounded-3xl p-6 sm:p-8 space-y-4 shadow-xl">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[#1c243f] pb-4">
+                <div>
+                  <span className="text-xs font-mono text-[#00e5ff] uppercase tracking-wider block">
+                    Manual Δ Edición Maestra 2026.9.2 · Semántica Contextual
+                  </span>
+                  <h3 className="text-xl sm:text-3xl font-serif font-bold text-[#e6e8f2] mt-1">
+                    Firmas Canónicas y Tokens Dinámicos
+                  </h3>
+                </div>
+                <p className="text-xs text-[#8890ad] font-mono sm:max-w-md">
+                  No hay definiciones rígidas. Sino contextuales. Cada token muta su significado según rol, respiración y perspectiva.
+                </p>
+              </div>
+
+              <CanonicalSignaturesInspector onSendToToroid={handleSendCanonicalToToroid} />
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Dock de navegación inferior fija para móviles y tablets (Thumb-Zone) */}
+      <nav
+        aria-label="Navegación de la Herramienta"
+        className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#070a14]/95 backdrop-blur-lg border-t border-[#1c243f] pb-safe"
+      >
+        <div className="grid grid-cols-6 items-center h-14 px-1 max-w-xl mx-auto">
+          {/* 1. Mesa de Trabajo */}
+          <button
+            onClick={() => setActiveView('workbench')}
+            className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
+              activeView === 'workbench' ? 'text-[#e8604c]' : 'text-[#8890ad]'
+            }`}
+          >
+            <Zap size={16} />
+            <span className="text-[8px] font-mono tracking-tighter mt-0.5">Mesa</span>
+          </button>
+
+          {/* 2. El Ritual */}
+          <button
+            onClick={() => setActiveView('ritual')}
+            className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
+              activeView === 'ritual' ? 'text-[#4fc3f7]' : 'text-[#8890ad]'
+            }`}
+          >
+            <Sparkles size={16} />
+            <span className="text-[8px] font-mono tracking-tighter mt-0.5">Ritual</span>
+          </button>
+
+          {/* 3. Trueque */}
+          <button
+            onClick={() => setActiveView('trueque')}
+            className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
+              activeView === 'trueque' ? 'text-[#3fb97a]' : 'text-[#8890ad]'
+            }`}
+          >
+            <Layers size={16} />
+            <span className="text-[8px] font-mono tracking-tighter mt-0.5">Trueque</span>
+          </button>
+
+          {/* 4. Bóveda */}
+          <button
+            onClick={() => setActiveView('vault')}
+            className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
+              activeView === 'vault' ? 'text-[#b08ad8]' : 'text-[#8890ad]'
+            }`}
+          >
+            <Archive size={16} />
+            <span className="text-[8px] font-mono tracking-tighter mt-0.5">Bóveda</span>
+          </button>
+
+          {/* 5. Toroide */}
+          <button
+            onClick={() => setActiveView('toroid')}
+            className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
+              activeView === 'toroid' ? 'text-[#4fc3f7]' : 'text-[#8890ad]'
+            }`}
+          >
+            <RotateCw size={16} />
+            <span className="text-[8px] font-mono tracking-tighter mt-0.5">Toroide</span>
+          </button>
+
+          {/* 6. Más / Coherencia */}
+          <button
+            onClick={() => setActiveView(activeView === 'coherence' ? 'manual' : 'coherence')}
+            className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
+              activeView === 'coherence' || activeView === 'manual' ? 'text-[#00e5ff]' : 'text-[#8890ad]'
+            }`}
+          >
+            <Cpu size={16} />
+            <span className="text-[8px] font-mono tracking-tighter mt-0.5">
+              {activeView === 'manual' ? 'Manual' : 'Piedra'}
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Pie Sagrado del Refugio */}
+      <footer className="bg-[#070a14] border-t border-[#1c243f] py-6 px-6 text-center text-xs text-[#8890ad] font-mono flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#4fc3f7]" />
+          <span>Cristal Δ: El Refugio · Herramienta Unificada de Física Simbólica</span>
+        </div>
+        <p className="text-[11px] text-[#5d6580] font-serif italic max-w-md">
+          "En el centro del toroide, la nada metaestable por cancelación: donde habitan los Nodos."
+        </p>
+        <div className="text-[10px] text-[#8890ad]">
+          Lenguaje Δ · 13 Dimensiones Canónicas
+        </div>
+      </footer>
+
+      {/* Modal del Ritual (MÓDULO 1) */}
+      <RitualModal
+        isOpen={isRitualModalOpen}
+        onClose={() => setIsRitualModalOpen(false)}
+        onCompleteDeposit={handleCompleteDeposit}
+      />
     </div>
   );
 }
+
+export default App;

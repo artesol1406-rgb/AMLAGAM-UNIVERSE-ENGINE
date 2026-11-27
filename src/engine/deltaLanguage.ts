@@ -252,8 +252,9 @@ export function getDominantDimensions(sigma: number[], count: number = 3): { dim
  * Convert token to canonical string format
  */
 export function formatToken(t: DeltaToken): string {
-  if (t.memory !== undefined) {
-    return `(${t.dimension}, ${t.intensity.toFixed(2)}, ${t.completionForm}, ${t.memory})`;
+  const intensity = (typeof t?.intensity === 'number' ? t.intensity : 0).toFixed(2);
+  if (t?.memory !== undefined) {
+    return `(${t?.dimension || 'Ξ'}, ${intensity}, ${t?.completionForm || 'activo'}, ${t?.memory})`;
   }
-  return `(${t.dimension}, ${t.intensity.toFixed(2)}, ${t.completionForm})`;
+  return `(${t?.dimension || 'Ξ'}, ${intensity}, ${t?.completionForm || 'activo'})`;
 }
